@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ZERO ENERGY — Strength Log (demo)</title>
+<meta name="description" content="Demo workout log: training, nutrition, and progress. Data stays on this device.">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ZERO">
+<link rel="preload" href="fonts/BebasNeue-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4a16 16 0 0 1 14 8M33 24a16 16 0 0 1-12 12M8 28A16 16 0 0 1 6 16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M9 33 31 7" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
+    <div><b>ZERO ENERGY</b><small>Strength log · demo</small></div>
+  </div>
+  <div class="top-r">
+    <div class="streak" id="streakChip" aria-live="polite"></div>
+    <button class="icon-btn" id="openSettings" aria-label="Settings and demo data">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8-3.5-.1-1.3 2-1.6-2-3.4-2.4 1a8 8 0 0 0-2.2-1.3L15 3h-4l-.4 2.4a8 8 0 0 0-2.2 1.3l-2.4-1-2 3.4 2 1.6L6 12l.1 1.3-2 1.6 2 3.4 2.4-1a8 8 0 0 0 2.2 1.3L11 21h4l.4-2.4a8 8 0 0 0 2.2-1.3l2.4 1 2-3.4-2-1.6.1-1.3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main" tabindex="-1"></main>
+
+<nav class="tabs" aria-label="Main">
+  <button data-tab="train"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Train</span></button>
+  <button data-tab="progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18 9 11l4 4 8-10M15 5h6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Progress</span></button>
+  <button data-tab="body"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M8 8h8v11a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V8Zm4-5c1.5 0 3 1 3 3H9c0-2 1.5-3 3-3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Nutrition</span></button>
+  <button data-tab="schedule"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.500 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Schedule</span></button>
+</nav>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="settings" aria-labelledby="setTitle">
+  <form method="dialog" class="sheet">
+    <h2 id="setTitle">DEMO CONTROLS</h2>
+    <p class="mute">This is a demo build. Everything is stored in this browser only (localStorage). Nothing is sent anywhere.</p>
+    <button type="button" class="btn ghost" id="resetDemo">Load sample data</button>
+    <p class="mute small">Loads a 10-week sample training and nutrition history so charts have something to show. Replaces your current log.</p>
+    <button type="button" class="btn ghost" id="clearAll">Start fresh (empty log)</button>
+    <p class="mute small">The inspiration photo on the Train screen is stored in this browser only. Resetting demo data does not remove it.</p>
+    <h3>CALORIE GOAL</h3>
+    <p class="mute small">Editable estimate for a lean, athletic recomp at 188 lb, 6'1", active 17-year-old athlete. Default is 2,900 kcal/day.</p>
+    <div class="row"><input id="kcalGoal" class="in wide" inputmode="numeric" aria-label="Daily calorie goal in kilocalories" value="2900"><button type="button" class="btn" id="saveKcal">Save</button></div>
+    <h3>ADD TO HOME SCREEN</h3>
+    <ol class="mute small">
+      <li>Open this page in <b>Safari</b> on iPhone.</li>
+      <li>Tap <b>Share</b> (square with arrow), then <b>Add to Home Screen</b>.</li>
+      <li>Tap <b>Add</b>. It opens full screen like an app.</li>
+    </ol>
+    <button class="btn" value="close">Close</button>
+  </form>
+</dialog>
+
+<noscript><p style="padding:2rem">ZERO ENERGY needs JavaScript.</p></noscript>
+<div id="scanRoot"></div>
+<script src="vendor/html5-qrcode.min.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>

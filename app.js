@@ -1,0 +1,849 @@
+'use strict';
+/* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
+const KEY = 'zero-energy.v4';
+const PHOTO_KEY = 'zero-energy.heroPhoto';
+const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
+const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
+const GOAL_P = 190, GOAL_KCAL = 2900, START_BW = 188;
+const kcalGoal = () => (S && S.kcalGoal) || GOAL_KCAL;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const pad = n => String(n).padStart(2, '0');
+const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parse = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const addDays = (k, n) => { const d = parse(k); d.setDate(d.getDate() + n); return key(d); };
+const dow = k => parse(k).getDay();
+const diff = (a, b) => Math.round((parse(a) - parse(b)) / 864e5);
+const fmt = (k, o) => parse(k).toLocaleDateString('en-US', o || { month: 'short', day: 'numeric' });
+const fmtL = k => parse(k).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const OVERRIDE = new URLSearchParams(location.search).get('date');
+const today = () => /^\d{4}-\d\d-\d\d$/.test(OVERRIDE || '') ? OVERRIDE : key(new Date());
+const num = v => { const n = parseFloat(v); return isFinite(n) ? n : null; };
+const r1 = n => Math.round(n * 10) / 10;
+const fmtN = n => (Math.round(n * 10) / 10).toString();
+
+/* ---------- plan ---------- */
+const rep = (n, lo, hi, t) => Array.from({ length: n }, () => ({ lo, hi, t: t || (lo === hi ? `${lo}` : `${lo}–${hi}`) }));
+const X = (id, name, sets, o = {}) => ({ id, name, kind: 'wr', wl: 'LB', unit: 'lb', sets, ...o });
+const SESSIONS = {
+  upperStrength: {
+    id: 'upperStrength', name: 'Upper A', when: 'Evening', tod: 'Tonight', time: '~55 min',
+    focus: 'Press, pull, and raise. Learn the pattern.',
+    motto: 'Show up. Move well. Add a little next time.',
+    ex: [
+      X('bench', 'Bench Press', rep(3, 6, 8), { target: '3×6–8', main: 1, prs: 1 }),
+      X('latpd', 'Lat Pulldown', rep(3, 8, 10), { target: '3×8–10', prs: 1 }),
+      X('sdp', 'DB Shoulder Press', rep(3, 10, 10), { target: '3×10', wl: 'LB / DB' }),
+      X('cablerow', 'Seated Cable Row', rep(3, 10, 10), { target: '3×10' }),
+      X('lateral', 'Lateral Raise', rep(3, 12, 12), { target: '3×12', wl: 'LB / DB' }),
+      X('crunch', 'Crunch', rep(3, 15, 15), { target: '3×15', kind: 'r' })
+    ]
+  },
+  lowerCore: {
+    id: 'lowerCore', name: 'Lower A', when: 'Evening', tod: 'Tonight', time: '~55 min',
+    focus: 'Squat, hinge, and leave something in the tank.',
+    motto: 'The body is the weapon. Sharpen it.',
+    ex: [
+      X('squat', 'Back Squat', rep(3, 6, 8), { target: '3×6–8', main: 1, prs: 1 }),
+      X('rdl', 'Romanian Deadlift', rep(3, 8, 8), { target: '3×8', prs: 1 }),
+      X('legpress', 'Leg Press', rep(3, 10, 10), { target: '3×10' }),
+      X('legcurl', 'Leg Curl', rep(3, 12, 12), { target: '3×12' }),
+      X('calf', 'Calf Raise', rep(3, 15, 15), { target: '3×15' }),
+      X('plank', 'Plank', rep(3, 30, 30, '30 s'), { target: '3×30 s', kind: 't' })
+    ]
+  },
+  upperSize: {
+    id: 'upperSize', name: 'Upper B', when: 'Morning', tod: 'This morning', time: '~50 min',
+    focus: 'Pull-ups and volume. Build the armor.',
+    motto: 'Quiet work. Loud numbers.',
+    ex: [
+      X('incline', 'Incline DB Press', rep(3, 10, 10), { target: '3×10', wl: 'LB / DB', prs: 1 }),
+      X('pullup', 'Pull-up or Assisted Pull-up', rep(3, 8, 8), { target: '3×8', variants: [{ id: 'pullup', name: 'Pull-up' }, { id: 'apullup', name: 'Assisted Pull-up' }] }),
+      X('dbrow', 'DB Row', rep(3, 10, 10), { target: '3×10', wl: 'LB / DB' }),
+      X('lateral', 'Lateral Raise', rep(3, 15, 15), { target: '3×15', wl: 'LB / DB' }),
+      X('curl', 'Biceps Curl', rep(3, 12, 12), { target: '3×12', wl: 'LB / DB' }),
+      X('pushdown', 'Triceps Pushdown', rep(3, 12, 12), { target: '3×12' })
+    ]
+  },
+  lowerAthletic: {
+    id: 'lowerAthletic', name: 'Lower B', when: 'Morning', tod: 'This morning', time: '~50 min',
+    focus: 'Single-leg work and a stable core.',
+    motto: 'Speed is a stat. Train it.',
+    ex: [
+      X('goblet', 'Goblet Squat', rep(3, 10, 10), { target: '3×10', wl: 'LB / DB', prs: 1 }),
+      X('lunge', 'Walking Lunge', rep(3, 10, 10, '10 / leg'), { target: '3×10 per leg', wl: 'LB / DB' }),
+      X('hipthrust', 'Hip Thrust', rep(3, 10, 10), { target: '3×10', prs: 1 }),
+      X('legext', 'Leg Extension', rep(3, 12, 12), { target: '3×12' }),
+      X('hkr', 'Hanging Knee Raise', rep(3, 12, 12), { target: '3×12', kind: 'r' }),
+      X('sideplank', 'Side Plank', rep(3, 30, 30, '30 s / side'), { target: '3×30 s per side', kind: 't' })
+    ]
+  }
+};
+const BASE = { 2: 'upperStrength', 4: 'lowerCore', 6: 'upperSize', 0: 'lowerAthletic' };
+const LIFTS = {};
+Object.values(SESSIONS).forEach(s => s.ex.forEach(e => {
+  if (e.variants) e.variants.forEach(v => LIFTS[v.id] = { ...e, id: v.id, name: v.name, variants: undefined, assist: v.id === 'apullup' ? 1 : 0, wl: v.id === 'apullup' ? 'ASSIST LB' : (v.id === 'pullup' ? 'LB' : e.wl), bwBased: v.id === 'pullup' ? 1 : 0, prs: v.id === 'pullup' ? 1 : 0 });
+  else if (!LIFTS[e.id]) LIFTS[e.id] = e;
+}));
+const isTracked = l => LIFTS[l] && LIFTS[l].kind === 'wr' && LIFTS[l].unit === 'lb' && !LIFTS[l].assist;
+const MOTTOS = ['No technique. No shortcuts. Just output.', 'Zero cursed energy. Infinite will.', 'Nobody is coming to lift it for you.', 'Weight does not care how you feel. Lift anyway.', 'Quiet work. Loud numbers.', 'Pain is data. Convert it to reps.'];
+
+/* ---------- state ---------- */
+let S;
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage full or blocked'); } };
+function emptyState() {
+  return { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL };
+}
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) return; } } catch (e) { }
+  S = emptyState(); save();
+}
+const UI = { tab: 'train', view: null, lift: 'bench', swapSel: {}, confirm: null, pickStart: false };
+
+/* ---------- seed ---------- */
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const PROG = { bench: [95, 135, 5], latpd: [70, 110, 5], sdp: [25, 45, 5], cablerow: [70, 110, 5], lateral: [8, 17.5, 2.5], squat: [95, 155, 5], rdl: [75, 135, 5], legpress: [180, 270, 10], legcurl: [50, 90, 5], calf: [80, 140, 5], incline: [30, 50, 5], pullup: [0, 0, 5], apullup: [80, 35, 5], dbrow: [25, 50, 5], curl: [15, 30, 2.5], pushdown: [25, 50, 5], goblet: [30, 55, 5], lunge: [15, 35, 5], hipthrust: [95, 185, 5], legext: [50, 90, 5] };
+function seed() {
+  const rnd = mulberry(1737), T = today(), N = 72;
+  const st = { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL };
+  let n = 0;
+  for (let ago = N; ago >= 1; ago--) {
+    const k = addDays(T, -ago), sid = BASE[dow(k)];
+    if (!sid) continue;
+    if (dow(k) === 6 && ago >= 21 && ago <= 27) continue; // one missed Saturday ~3 weeks back
+    const f = (N - ago) / N, wk = Math.floor((N - ago) / 7), deload = (wk === 5) ? 0.9 : 1;
+    const log = { w: sid, sets: {}, variants: {}, done: true, t: k + 'T19:00' };
+    SESSIONS[sid].ex.forEach(ex => {
+      let lid = ex.id;
+      if (ex.variants) { lid = f < 0.7 ? ex.variants[1].id : ex.variants[0].id; log.variants[ex.id] = lid; }
+      const p = PROG[lid], step = p ? p[2] : 5;
+      let base = p ? p[0] + (p[1] - p[0]) * f : 0;
+      if (p && lid !== 'pullup') base *= deload;
+      base = p ? Math.round(base / step) * step : 0;
+      log.sets[ex.id] = ex.sets.map((sp, i) => {
+        let w = base;
+        let r = sp.lo + Math.floor(rnd() * (sp.hi - sp.lo + 1));
+        if (ex.kind === 'r') r = Math.max(sp.lo, Math.min(sp.hi, sp.lo + Math.floor(f * (sp.hi - sp.lo) + rnd() * 2) - (i === 2 ? 1 : 0)));
+        if (ex.kind === 't') r = Math.max(15, Math.round(sp.hi - 8 + f * 10 + rnd() * 3) - i * 2);
+        return { w: ex.kind === 'wr' ? w : '', r, done: true };
+      });
+    });
+    st.logs[k] = log; n++;
+  }
+  st.lastVariant.pullup = 'apullup';
+  // bodyweight
+  for (let ago = 84; ago >= 1; ago--) {
+    if (rnd() < 0.3 && ago !== 84) continue;
+    const lb = ago === 84 ? START_BW : START_BW + (84 - ago) * 0.016 + (rnd() - 0.5) * 1.0;
+    st.bw.push({ d: addDays(T, -ago), lb: r1(lb) });
+  }
+  // nutrition (protein + calories only)
+  const mealKcal = (g, i) => Math.round(g * (i === 2 ? 5.5 : 11) + (i === 0 ? 80 : i === 1 ? 120 : i === 3 ? 200 : 20));
+  for (let ago = 20; ago >= 1; ago--) {
+    const goalDay = rnd() < 0.4, tot = goalDay ? 188 + Math.floor(rnd() * 14) : 135 + Math.floor(rnd() * 52);
+    const parts = [['Breakfast', 0.22], ['Lunch', 0.28], ['Shake', 0.16], ['Dinner', 0.34]];
+    let left = tot;
+    const kMul = 0.92 + rnd() * 0.2;
+    st.protein[addDays(T, -ago)] = parts.map(([l, p], i) => {
+      const g = i === 3 ? left : Math.round(tot * p / 5) * 5 || 5; left -= g;
+      return { g, kcal: Math.round(mealKcal(g, i) * kMul), l };
+    });
+  }
+  st.protein[T] = [{ g: 38, kcal: 420, l: 'Eggs + oats' }, { g: 30, kcal: 170, l: 'Shake' }, { g: 45, kcal: 560, l: 'Chicken bowl' }];
+  return st;
+}
+
+/* ---------- schedule + games ---------- */
+const hasMove = k => S.moves.find(m => m.to === k);
+function schedFor(k) {
+  if (S.moves.some(m => m.from === k)) return null;
+  const m = hasMove(k); if (m) return m.w;
+  return BASE[dow(k)] || null;
+}
+const sessionFor = k => (S.logs[k] && S.logs[k].w) || schedFor(k);
+const isGame = k => S.games.includes(k);
+function swapOptions(from) {
+  const T = today(), out = [];
+  for (let o = -4; o <= 4; o++) {
+    const k = addDays(from, o);
+    if (k < T || o === 0 || schedFor(k) || S.logs[k] || isGame(k) || isGame(addDays(k, 1))) continue;
+    out.push(k);
+  }
+  return out.sort((a, b) => Math.abs(diff(a, from)) - Math.abs(diff(b, from)) || (a < b ? 1 : -1));
+}
+function suggestions() {
+  const T = today();
+  return S.games.filter(g => !S.dismissed.includes(g)).map(g => {
+    const from = addDays(g, -1), w = schedFor(from);
+    if (from < T || !w || (S.logs[from] && S.logs[from].done)) return null;
+    return { game: g, from, w, opts: swapOptions(from) };
+  }).filter(Boolean);
+}
+function applyMove(from, to, w, game) {
+  const chain = S.moves.find(m => m.to === from);
+  if (chain) { chain.to = to; chain.game = game; } else S.moves.push({ w, from, to, game });
+}
+
+/* ---------- stats ---------- */
+const bwOn = d => { let v = START_BW; for (const e of S.bw) { if (e.d <= d) v = e.lb; else break; } return v; };
+const e1 = (lid, w, r, d) => {
+  const ex = LIFTS[lid]; if (!ex || w == null || !r) return 0;
+  const load = (ex.bwBased ? bwOn(d) : 0) + w; if (load <= 0) return 0;
+  return r === 1 ? load : load * (1 + r / 30);
+};
+const liftId = (log, ex) => ex.variants ? ((log.variants && log.variants[ex.id]) || S.lastVariant[ex.id] || ex.variants[0].id) : ex.id;
+function computeStats() {
+  const by = {}; const dates = Object.keys(S.logs).sort();
+  dates.forEach(d => {
+    const log = S.logs[d], sess = SESSIONS[log.w]; if (!sess) return;
+    sess.ex.forEach(ex => {
+      const sets = (log.sets[ex.id] || []).filter(s => s.done); if (!sets.length) return;
+      const lid = liftId(log, ex); if (!isTracked(lid)) return;
+      let best = null;
+      sets.forEach(s => { const e = e1(lid, num(s.w), num(s.r), d); if (!best || e > best.e) best = { e, w: num(s.w), r: num(s.r) }; });
+      if (best) (by[lid] = by[lid] || []).push({ d, ...best, pr: false });
+    });
+  });
+  const prs = [];
+  Object.keys(by).forEach(lid => { let mx = 0; by[lid].forEach((s, i) => { if (LIFTS[lid].prs && i > 0 && s.e > mx + 0.01) { s.pr = true; prs.push({ lid, ...s }); } mx = Math.max(mx, s.e); }); });
+  prs.sort((a, b) => a.d < b.d ? 1 : -1);
+  return { by, prs };
+}
+function volumeOf(log) {
+  let v = 0, sets = 0; const sess = SESSIONS[log.w]; if (!sess) return { v, sets };
+  sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => { if (s.done) { sets++; if (ex.kind === 'wr' && ex.unit === 'lb') v += (num(s.w) || 0) * (num(s.r) || 0); } }));
+  return { v, sets };
+}
+function streakInfo() {
+  const T = today(); let cur = 0, best = 0, run = 0;
+  const first = Object.keys(S.logs).sort()[0]; if (!first) return { cur: 0, best: 0 };
+  for (let d = first; d <= T; d = addDays(d, 1)) {
+    const l = S.logs[d], sched = sessionFor(d);
+    if (l && l.done) run++;
+    else if (sched && d < T) run = 0;
+    best = Math.max(best, run);
+  }
+  cur = run; return { cur, best };
+}
+const lastSession = (lid, before) => {
+  const ds = Object.keys(S.logs).filter(d => d < before).sort().reverse();
+  for (const d of ds) {
+    const log = S.logs[d], sess = SESSIONS[log.w]; if (!sess) continue;
+    for (const ex of sess.ex) if (liftId(log, ex) === lid) { const sets = (log.sets[ex.id] || []).filter(s => s.done); if (sets.length) return { d, sets }; }
+  }
+  return null;
+};
+
+/* ---------- ui helpers ---------- */
+let toastT;
+function toast(msg, kind) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'show ' + (kind || ''); clearTimeout(toastT);
+  toastT = setTimeout(() => t.className = '', 3200);
+}
+const svgIcon = {
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.500 4.500L19 7.500" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  ball: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3v18M3 12h18M5.600 5.600c3 3 3 9 0 12.800M18.400 5.600c-3 3-3 9 0 12.800" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" fill="currentColor"/></svg>'
+};
+function ring(pct, size, label, sub, cls) {
+  const R = 44, C = 2 * Math.PI * R, p = Math.max(0, Math.min(1, pct));
+  return `<div class="ring ${cls || ''}" style="width:${size}px;height:${size}px"><svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="rg${size}${cls || ''}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C3AED"/><stop offset="1" stop-color="#5B21B6"/></linearGradient></defs><circle cx="50" cy="50" r="${R}" class="rt"/><circle cx="50" cy="50" r="${R}" class="rv" stroke="url(#rg${size}${cls || ''})" stroke-dasharray="${C * p} ${C}" transform="rotate(-90 50 50)"/></svg><div class="rl"><b>${label}</b><small>${sub}</small></div></div>`;
+}
+
+/* ---------- charts ---------- */
+const CH = {};
+function lineChart(id, pts, o) {
+  // pts: [{t:dayNumber, y, label, pr}]
+  const W = 340, H = o.h || 190, L = 36, R = 12, Tp = 14, B = 24;
+  if (!pts.length) return '<p class="mute">Nothing logged yet.</p>';
+  let lo = Math.min(...pts.map(p => p.y), ...(o.avg || []).map(p => p.y)), hi = Math.max(...pts.map(p => p.y), ...(o.avg || []).map(p => p.y));
+  if (o.ref != null) { lo = Math.min(lo, o.ref); hi = Math.max(hi, o.ref); }
+  const padY = Math.max((hi - lo) * 0.18, o.minPad || 1); lo -= padY; hi += padY;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1, span = Math.max(1, t1 - t0);
+  const X = t => L + (t - t0) / span * (W - L - R), Y = y => Tp + (1 - (y - lo) / (hi - lo)) * (H - Tp - B);
+  const path = a => a.map((p, i) => (i ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join('');
+  let grid = '';
+  for (let i = 0; i < 4; i++) { const v = lo + (hi - lo) * i / 3, y = Y(v); grid += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" class="grid"/><text x="${L - 5}" y="${y + 3}" class="ax" text-anchor="end">${Math.round(v)}</text>`; }
+  const dl = [pts[0], pts[Math.floor(pts.length / 2)], pts[pts.length - 1]];
+  const xl = dl.map((p, i) => `<text x="${X(p.t)}" y="${H - 6}" class="ax" text-anchor="${i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}">${p.d}</text>`).join('');
+  const area = path(pts) + `L${X(pts[pts.length - 1].t)} ${H - B}L${X(pts[0].t)} ${H - B}Z`;
+  const dots = pts.map((p, i) => p.pr ? `<g class="prdot"><circle cx="${X(p.t)}" cy="${Y(p.y)}" r="7"/><path d="M${X(p.t)} ${Y(p.y) - 4}l3 4-3 4-3-4z"/></g>` : `<circle cx="${X(p.t)}" cy="${Y(p.y)}" r="2.600" class="dot"/>`).join('');
+  const ref = o.ref != null ? `<line x1="${L}" x2="${W - R}" y1="${Y(o.ref)}" y2="${Y(o.ref)}" class="ref"/><text x="${W - R}" y="${Y(o.ref) - 4}" class="ax" text-anchor="end">${o.refLabel || ''}</text>` : '';
+  const avg = o.avg ? `<path d="${path(o.avg)}" class="avgl"/>` : '';
+  CH[id] = { pts, X, Y, o };
+  return `<svg class="chart" id="${id}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.aria)}" tabindex="0">
+  <defs><linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7C3AED" stop-opacity=".28"/><stop offset="1" stop-color="#7C3AED" stop-opacity="0"/></linearGradient></defs>
+  ${grid}${ref}<path d="${area}" fill="url(#${id}g)"/>${avg}<path d="${path(pts)}" class="line"/>${dots}<g class="sel" style="display:none"><line y1="${Tp}" y2="${H - B}"/><circle r="5"/></g>${xl}</svg>`;
+}
+function bindChart(id, readId) {
+  const el = document.getElementById(id), c = CH[id]; if (!el || !c) return;
+  const rd = document.getElementById(readId), sel = $('.sel', el);
+  const pick = ev => {
+    const r = el.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * 340;
+    let b = c.pts[0]; c.pts.forEach(p => { if (Math.abs(c.X(p.t) - x) < Math.abs(c.X(b.t) - x)) b = p; });
+    sel.style.display = ''; $('line', sel).setAttribute('x1', c.X(b.t)); $('line', sel).setAttribute('x2', c.X(b.t));
+    const ci = $('circle', sel); ci.setAttribute('cx', c.X(b.t)); ci.setAttribute('cy', c.Y(b.y));
+    rd.innerHTML = c.o.read(b);
+  };
+  el.addEventListener('pointerdown', pick); el.addEventListener('pointermove', ev => { if (ev.buttons || ev.pointerType === 'mouse') pick(ev); });
+}
+
+/* ---------- views ---------- */
+const main = $('#main');
+function render() {
+  CH_reset();
+  $$('.tabs button').forEach(b => { if (b.dataset.tab === UI.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  const sy = window.scrollY;
+  main.innerHTML = { train: viewTrain, progress: viewProgress, body: viewBody, schedule: viewSchedule }[UI.tab]();
+  const st = streakInfo();
+  $('#streakChip').innerHTML = `${svgIcon.bolt}<b>${st.cur}</b><span>session streak</span>`;
+  $('#streakChip').setAttribute('aria-label', `Current streak: ${st.cur} sessions`);
+  if (UI.tab === 'progress') bindChart('c-lift', 'r-lift');
+  if (UI.tab === 'body') bindChart('c-bw', 'r-bw');
+  window.scrollTo(0, sy);
+}
+function CH_reset() { for (const k in CH) delete CH[k]; }
+function go(tab) { UI.tab = tab; render(); window.scrollTo(0, 0); }
+
+/* TRAIN */
+function weekDays(k) { const mon = addDays(k, -((dow(k) + 6) % 7)); return Array.from({ length: 7 }, (_, i) => addDays(mon, i)); }
+function prefillFor(ex, lid, i, date) {
+  const last = lastSession(lid, date), sp = ex.sets[i] || ex.sets[ex.sets.length - 1];
+  if (!last) return { w: '', r: ex.kind === 'wr' ? '' : sp.hi, hint: '' };
+  const ls = last.sets[Math.min(i, last.sets.length - 1)], lw = num(ls.w), lr = num(ls.r);
+  let w = lw, r = lr, hint = '';
+  if (ex.kind === 'wr' && i === 0 && lr >= sp.hi && ex.unit === 'lb' && ex.main) { const st = (PROG[lid] || [0, 0, 5])[2]; w = lw + st; r = sp.lo; hint = `▲ Hit ${lr} reps last time. Try ${fmtN(w)}.`; }
+  else if (ex.kind === 'wr' && i === 0 && lr >= sp.hi && ex.unit === 'lb') { const st = (PROG[lid] || [0, 0, 5])[2]; w = lw + st; r = sp.lo; hint = `▲ Top of range last time. Try ${fmtN(w)}.`; }
+  return { w: w == null ? '' : w, r: r == null ? '' : r, hint };
+}
+function exCard(ex, log, date, editable, stats) {
+  const lid = liftId(log, ex), saved = log.sets[ex.id] || [], cnt = Math.max(saved.length, ex.sets.length);
+  const last = lastSession(lid, date);
+  const unit = ex.kind === 'wr' ? ex.wl : '';
+  const lastTxt = last ? last.sets.map(s => ex.kind === 'wr' ? `${fmtN(num(s.w))}×${s.r}` : ex.kind === 't' ? `${s.r}s` : `${s.r}`).join(' · ') : 'First time. Set the baseline.';
+  const prev = (stats.by[lid] || []).filter(s => s.d < date).reduce((m, s) => Math.max(m, s.e), 0);
+  const hasPrev = (stats.by[lid] || []).some(s => s.d < date);
+  let sessBest = 0; saved.forEach(s => { if (s.done) sessBest = Math.max(sessBest, e1(lid, num(s.w), num(s.r), date)); });
+  let rows = '', hint = '';
+  for (let i = 0; i < cnt; i++) {
+    const sp = ex.sets[i] || ex.sets[ex.sets.length - 1], s = saved[i] || null, pf = prefillFor(ex, lid, i, date);
+    if (i === 0) hint = pf.hint;
+    const done = !!(s && s.done), w = s && s.w !== '' && s.w != null ? s.w : pf.w, r = s && s.r !== '' && s.r != null ? s.r : pf.r;
+    const ev = done ? e1(lid, num(s.w), num(s.r), date) : 0;
+    const isPR = done && hasPrev && isTracked(lid) && LIFTS[lid].prs && ev > prev + 0.01 && Math.abs(ev - sessBest) < 0.01;
+    const nm = `${ex.name} set ${i + 1}`;
+    const wi = ex.kind === 'wr' ? `<input class="in" inputmode="decimal" enterkeyhint="done" data-f="w" value="${esc(w)}" placeholder="0" aria-label="${esc(nm)} ${ex.unit === 'in' ? 'box height in inches' : 'weight in pounds'}" ${editable ? '' : 'disabled'}>` : '';
+    const ri = `<input class="in" inputmode="numeric" enterkeyhint="done" data-f="r" value="${esc(r)}" placeholder="0" aria-label="${esc(nm)} ${ex.kind === 't' ? 'seconds' : 'reps'}" ${editable ? '' : 'disabled'}>`;
+    rows += `<div class="set ${done ? 'done' : ''} ${isPR ? 'pr' : ''} k-${ex.kind}" data-i="${i}">
+      <div class="sn"><b>${i + 1}</b><small>${esc(sp.tag ? sp.tag + ' · ' : '')}${esc(sp.t)}</small></div>${wi}${ri}
+      <button class="chk" aria-pressed="${done}" aria-label="${done ? 'Undo' : 'Log'} ${esc(nm)}" ${editable ? '' : 'disabled'}>${svgIcon.check}</button>
+      ${isPR ? `<span class="prtag" role="img" aria-label="New personal record">PR · e1RM ${Math.round(ev)}</span>` : ''}</div>`;
+  }
+  const head = `<div class="sethead k-${ex.kind}"><span>SET</span>${ex.kind === 'wr' ? `<span>${ex.wl}</span>` : ''}<span>${ex.kind === 't' ? 'SEC' : 'REPS'}</span><span></span></div>`;
+  const variants = ex.variants ? `<div class="seg" role="radiogroup" aria-label="Lift variation">${ex.variants.map(v => `<button role="radio" aria-checked="${v.id === lid}" data-variant="${v.id}" ${editable ? '' : 'disabled'}>${v.name}</button>`).join('')}</div>` : '';
+  const doneN = saved.filter(s => s.done).length;
+  return `<section class="ex ${doneN >= ex.sets.length ? 'complete' : ''}" data-ex="${ex.id}" aria-labelledby="h-${ex.id}">
+    <header><div><h3 id="h-${ex.id}">${esc(LIFTS[lid].name === ex.name || !ex.variants ? ex.name : LIFTS[lid].name)}</h3><p class="tgt">${esc(ex.target)}</p></div><span class="cnt">${doneN}/${ex.sets.length}</span></header>
+    ${variants}<p class="last"><span>LAST</span> ${esc(lastTxt)}</p>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}
+    ${head}${rows}${editable ? `<button class="addset" data-add>+ Add set</button>` : ''}</section>`;
+}
+function viewTrain() {
+  const T = today(); if (!UI.view) UI.view = T;
+  const v = UI.view, sid = sessionFor(v), sess = sid ? SESSIONS[sid] : null, editable = v <= T;
+  const week = weekDays(T), stats = computeStats();
+  const strip = week.map(k => {
+    const l = S.logs[k], sc = sessionFor(k), g = isGame(k), sel = k === v;
+    const lab = `${DOWL[dow(k)]} ${fmt(k)}${k === T ? ', today' : ''}: ${g ? 'game day' : sc ? SESSIONS[sc].name : 'rest'}${l && l.done ? ', completed' : ''}`;
+    return `<button class="day ${sel ? 'sel' : ''} ${k === T ? 'tod' : ''} ${l && l.done ? 'done' : ''} ${sc ? 'has' : ''}" data-view="${k}" aria-label="${esc(lab)}" aria-pressed="${sel}">
+      <small>${DOW[dow(k)].toUpperCase()}</small><b>${parse(k).getDate()}</b>
+      <i>${l && l.done ? svgIcon.check : g ? svgIcon.ball : sc ? '<u></u>' : ''}</i></button>`;
+  }).join('');
+  let body = '';
+  if (!sess) {
+    const nxt = (() => { for (let i = 1; i < 8; i++) { const k = addDays(v, i); if (sessionFor(k)) return k; } return null; })();
+    body = `<section class="hero rest">
+      <p class="eyebrow">${isGame(v) ? 'GAME DAY' : 'RECOVERY DAY'}</p><h1>${isGame(v) ? 'GO PLAY.' : 'REST IS<br>PART OF THE<br>WEAPON.'}</h1>
+      <p class="mute">${isGame(v) ? 'No lifting today. Eat, hydrate, and leave it all on the court.' : 'Eat. Sleep. Protein. Grow while the room is quiet.'}</p>
+      ${nxt ? `<div class="next"><span>NEXT UP</span><b>${SESSIONS[sessionFor(nxt)].name}</b><small>${fmtL(nxt)} · ${SESSIONS[sessionFor(nxt)].when}</small><button class="btn ghost" data-view="${nxt}">Preview session</button></div>` : ''}
+      ${editable ? `<button class="btn ghost" data-startpick>Train anyway</button>${UI.pickStart ? `<div class="pick">${Object.values(SESSIONS).map(s => `<button class="btn" data-start="${s.id}">${s.name}</button>`).join('')}</div>` : ''}` : ''}</section>`;
+  } else {
+    const log = S.logs[v] || { w: sid, sets: {}, variants: {} };
+    const total = sess.ex.reduce((a, e) => a + e.sets.length, 0);
+    const doneSets = sess.ex.reduce((a, e) => a + (log.sets[e.id] || []).filter(s => s.done).length, 0);
+    const vol = volumeOf(log), tomorrowGame = isGame(addDays(v, 1)) && !log.done;
+    const prsToday = stats.prs.filter(p => p.d === v);
+    const dayNo = `${DOWL[dow(v)]}, ${fmt(v, { month: 'long', day: 'numeric' })}`;
+    body = `<section class="hero">
+      <p class="eyebrow">${v === T ? sess.tod.toUpperCase() : dayNo.toUpperCase()} · ${sess.when.toUpperCase()} · ${sess.time}</p>
+      <h1>${sess.name.toUpperCase()}</h1>
+      <p class="focus">${esc(sess.focus)}</p>
+      <div class="hrow">${ring(doneSets / total, 84, `${doneSets}/${total}`, 'sets')}
+      <div class="hstats"><div><b>${sess.ex.length}</b><small>lifts</small></div><div><b>${vol.v ? (vol.v / 1000).toFixed(1) + 'k' : '0'}</b><small>lb moved</small></div><div><b>${prsToday.length}</b><small>PRs</small></div></div></div>
+      <p class="motto">“${esc(sess.motto)}”</p>
+      ${hasMove(v) ? `<p class="badge moved">Moved from ${fmtL(hasMove(v).from)} for game day</p>` : ''}
+      ${!editable ? `<p class="badge">Preview · opens in ${diff(v, T)} day${diff(v, T) > 1 ? 's' : ''}</p>` : ''}
+      ${tomorrowGame ? `<p class="badge warn">Game ${fmtL(addDays(v, 1))}. Check the <a href="#" data-go="schedule">Schedule</a> to move this.</p>` : ''}</section>
+      ${log.done ? `<section class="complete-card" aria-live="polite"><h2>SESSION COMPLETE</h2><p>${vol.sets} sets · ${Math.round(vol.v).toLocaleString()} lb · ${prsToday.length} PR${prsToday.length === 1 ? '' : 's'}. Streak: <b>${streakInfo().cur}</b>. Zero excuses logged.</p><button class="btn ghost" data-reopen>Reopen</button></section>` : ''}
+      ${sess.ex.map(e => exCard(e, log, v, editable, stats)).join('')}
+      ${editable && !log.done ? `<button class="btn finish" data-finish ${doneSets ? '' : 'aria-disabled="true"'}>Finish session</button>` : ''}`;
+  }
+  return `<div class="strip" role="group" aria-label="This week">${strip}</div>${inspBanner()}${body}`;
+}
+function inspBanner() {
+  const pic = getPhoto();
+  if (pic) {
+    return `<section class="insp has">
+      <img src="${pic}" alt="Your inspiration photo">
+      <div class="insp-actions">
+        <label class="upl">Change<input type="file" accept="image/*" data-hero-file aria-label="Replace your inspiration photo. Stored only on this device."></label>
+        <button type="button" class="clr" data-clear-art aria-label="Remove inspiration photo">Remove</button>
+      </div>
+    </section>`;
+  }
+  return `<section class="insp">
+    <label class="insp-empty">
+      <input type="file" accept="image/*" data-hero-file aria-label="Add your inspiration photo. Tap to upload. Stored only on this device.">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="13" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      <b>Add your inspiration photo</b>
+      <small>Tap to upload · stays on this device</small>
+    </label>
+  </section>`;
+}
+function compressPhoto(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onerror = () => rej(new Error('read'));
+    r.onload = () => {
+      const im = new Image();
+      im.onerror = () => rej(new Error('img'));
+      im.onload = () => {
+        const max = 720, sc = Math.min(1, max / Math.max(im.width, im.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        let out = c.toDataURL('image/webp', 0.72);
+        if (!out.startsWith('data:image/webp') || out.length > 180000) out = c.toDataURL('image/jpeg', 0.7);
+        if (out.length > 400000) return rej(new Error('too big'));
+        res(out);
+      };
+      im.src = r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+
+/* PROGRESS */
+function viewProgress() {
+  const st = computeStats(), T = today();
+  const lifts = Object.keys(st.by).sort((a, b) => st.by[b].length - st.by[a].length);
+  if (!st.by[UI.lift] && lifts.length) UI.lift = lifts[0];
+  const ser = st.by[UI.lift] || [], t0 = ser.length ? parse(ser[0].d).getTime() : 0;
+  const pts = ser.map(s => ({ t: Math.round((parse(s.d).getTime() - t0) / 864e5), y: Math.round(s.e * 10) / 10, d: fmt(s.d), pr: s.pr, raw: s }));
+  const best = ser.reduce((m, s) => s.e > m.e ? s : m, { e: 0 }), first = ser[0], lastS = ser[ser.length - 1];
+  const sessions30 = Object.keys(S.logs).filter(d => diff(T, d) <= 30 && S.logs[d].done).length;
+  const wkStart = weekDays(T)[0]; let wkVol = 0; Object.keys(S.logs).forEach(d => { if (d >= wkStart && d <= T) wkVol += volumeOf(S.logs[d]).v; });
+  const prs30 = st.prs.filter(p => diff(T, p.d) <= 30).length;
+  // weekly tonnage
+  const weeks = []; for (let i = 7; i >= 0; i--) { const ws = addDays(wkStart, -7 * i); let v = 0; for (let j = 0; j < 7; j++) { const l = S.logs[addDays(ws, j)]; if (l) v += volumeOf(l).v; } weeks.push({ ws, v }); }
+  const mx = Math.max(1, ...weeks.map(w => w.v));
+  const bars = weeks.map((w, i) => { const h = w.v / mx * 100, x = 14 + i * 40; return `<g><rect x="${x}" y="${120 - h}" width="26" height="${h}" rx="2" class="bar ${i === 7 ? 'cur' : ''}"/><text x="${x + 13}" y="136" class="ax" text-anchor="middle">${fmt(w.ws, { month: 'numeric', day: 'numeric' })}</text><text x="${x + 13}" y="${116 - h}" class="ax val" text-anchor="middle">${w.v ? Math.round(w.v / 1000) + 'k' : ''}</text></g>`; }).join('');
+  const chips = lifts.map(l => `<button class="chip ${l === UI.lift ? 'on' : ''}" data-lift="${l}" aria-pressed="${l === UI.lift}">${esc(LIFTS[l].name)}</button>`).join('');
+  const summary = ser.length ? `${LIFTS[UI.lift].name} estimated one-rep max trend, ${ser.length} sessions, from ${Math.round(first.e)} to ${Math.round(lastS.e)} pounds, best ${Math.round(best.e)}.` : '';
+  return `<h1 class="pg">PROGRESS</h1>
+  <div class="tiles"><div><b>${sessions30}</b><small>sessions · 30d</small></div><div><b>${(wkVol / 1000).toFixed(1)}k</b><small>lb this week</small></div><div class="gold"><b>${prs30}</b><small>PRs · 30d</small></div></div>
+  <section class="card"><h2>ESTIMATED 1RM</h2><div class="chips" role="group" aria-label="Choose lift">${chips}</div>
+   ${ser.length ? `<div class="bigrow"><div><small>CURRENT e1RM</small><b>${Math.round(lastS.e)}<span> lb</span></b></div><div><small>BEST</small><b class="gold">${Math.round(best.e)}<span> lb</span></b></div><div><small>SINCE START</small><b class="up">+${Math.round(lastS.e - first.e)}<span> lb</span></b></div></div>
+   ${lineChart('c-lift', pts, { aria: summary, minPad: 3, read: p => `<b>${p.d}</b> · ${p.raw.w ? fmtN(p.raw.w) : ''}×${p.raw.r} → e1RM <b>${Math.round(p.y)} lb</b>${p.pr ? ' <span class="prtag inline">PR</span>' : ''}` })}
+   <p class="readout" id="r-lift" aria-live="polite"><b>${pts[pts.length - 1].d}</b> · ${fmtN(lastS.w)}×${lastS.r} → e1RM <b>${Math.round(lastS.e)} lb</b>${lastS.pr ? ' <span class="prtag inline">PR</span>' : ''}</p>
+   <p class="mute small">Tap or drag the chart. <span class="legend"><i></i> PR session</span> · Epley estimate${LIFTS[UI.lift].bwBased ? ' (includes bodyweight)' : ''}.</p>` : '<p class="mute">Log this lift to see its curve.</p>'}</section>
+  <section class="card"><h2>PR WALL</h2><ul class="prs">${st.prs.slice(0, 7).map(p => `<li><span class="prtag">PR</span><div><b>${esc(LIFTS[p.lid].name)}</b><small>${fmtN(p.w)} lb × ${p.r} · ${fmtL(p.d)}</small></div><em>${Math.round(p.e)}<small>e1RM</small></em></li>`).join('') || '<li class="mute">No PRs yet. Go get one.</li>'}</ul></section>
+  <section class="card"><h2>WEEKLY TONNAGE</h2><svg class="chart" viewBox="0 0 340 142" role="img" aria-label="Weekly lifting tonnage for the last 8 weeks, in thousands of pounds">${bars}</svg></section>
+  <p class="foot">${esc(MOTTOS[new Date(T).getDate() % MOTTOS.length])}</p>`;
+}
+
+/* BODY */
+const bwEntries = () => S.bw.slice().sort((a, b) => a.d < b.d ? -1 : 1);
+const proteinOf = k => (S.protein[k] || []).reduce((a, e) => a + (num(e.g) || 0), 0);
+const kcalOf = k => (S.protein[k] || []).reduce((a, e) => a + (num(e.kcal) || 0), 0);
+const PRESETS = [
+  ['Shake', 30, 170],
+  ['Chicken', 40, 220],
+  ['3 eggs', 18, 210],
+  ['Greek yogurt', 17, 100],
+  ['Tuna', 25, 120],
+  ['Rice', 5, 200]
+];
+
+function metricBlock(title, value, unit, goal, goalUnit, left, leftUnit, pct, hitLabel) {
+  const done = value >= goal;
+  return `<div class="metric">
+    <h2>${title}</h2>
+    <div class="phead">
+      <p class="pamt">${value.toLocaleString()}<span> ${unit} of ${goal.toLocaleString()} ${goalUnit}</span></p>
+      <p class="pleft ${done ? 'hit' : ''}">${done ? hitLabel : left.toLocaleString() + ' ' + leftUnit + ' left'}</p>
+    </div>
+    <div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${value}" aria-label="${title} today, ${value} of ${goal}"><i style="width:${Math.min(100, Math.round(pct * 100))}%"></i></div>
+  </div>`;
+}
+
+function viewBody() {
+  const T = today(), bw = bwEntries(), cur = bw.length ? bw[bw.length - 1].lb : START_BW, delta = cur - START_BW;
+  const t0 = bw.length ? parse(bw[0].d).getTime() : 0;
+  const pts = bw.map(e => ({ t: Math.round((parse(e.d).getTime() - t0) / 864e5), y: e.lb, d: fmt(e.d), raw: e }));
+  const avg = pts.map((p, i) => { const win = pts.filter(q => q.t <= p.t && q.t > p.t - 7); return { t: p.t, y: win.reduce((a, q) => a + q.y, 0) / win.length }; });
+  const week = bw.filter(e => diff(T, e.d) <= 7), wavg = week.length ? week.reduce((a, e) => a + e.lb, 0) / week.length : cur;
+  const todayBw = bw.find(e => e.d === T);
+  const KG = kcalGoal();
+  const pTot = proteinOf(T), kTot = kcalOf(T), pLeft = Math.max(0, GOAL_P - pTot), kLeft = Math.max(0, KG - kTot);
+  const ents = S.protein[T] || [];
+  const days = Array.from({ length: 7 }, (_, i) => addDays(T, i - 6));
+  const pvals = days.map(proteinOf), kvals = days.map(kcalOf);
+  const pHit = pvals.filter(v => v >= GOAL_P).length, kHit = kvals.filter(v => v >= KG).length;
+  const barChart = (vals, goal, label) => {
+    const mx = Math.max(goal * 1.1, ...vals, 1), gy = 110 - goal / mx * 100;
+    const bars = days.map((k, i) => { const h = vals[i] / mx * 100, x = 22 + i * 44; return `<g><rect x="${x}" y="${110 - h}" width="28" height="${h}" rx="2" class="bar ${vals[i] >= goal ? 'hit' : ''} ${k === T ? 'cur' : ''}"/><text x="${x + 14}" y="126" class="ax" text-anchor="middle">${DOW[dow(k)][0]}</text><text x="${x + 14}" y="${105 - h}" class="ax val" text-anchor="middle">${vals[i] ? (goal > 500 ? Math.round(vals[i] / 100) / 10 + 'k' : vals[i]) : ''}</text></g>`; }).join('');
+    return `<svg class="chart" viewBox="0 0 340 134" role="img" aria-label="${label}"><line x1="8" x2="332" y1="${gy}" y2="${gy}" class="ref"/><text x="332" y="${gy - 4}" class="ax" text-anchor="end">${goal > 500 ? goal.toLocaleString() + ' kcal' : goal + 'g'} goal</text>${bars}</svg>`;
+  };
+  return `<h1 class="pg">NUTRITION</h1>
+  <section class="card protein-card">
+    <div class="macros">
+      ${metricBlock('PROTEIN', pTot, 'g', GOAL_P, 'g', pLeft, 'g', pTot / GOAL_P, 'Goal hit')}
+      ${metricBlock('CALORIES', kTot, '', KG, 'kcal', kLeft, 'kcal', kTot / KG, 'Goal hit')}
+    </div>
+    <p class="mute small">${pHit}/7 days at protein goal · ${kHit}/7 days at calorie goal</p>
+    <p class="pnote">Manual entry, accuracy depends on what you log.</p>
+    <div class="scan-actions">
+      <button class="btn" data-scan type="button">Scan barcode</button>
+      <p class="mute small">Scanning only works for packaged foods with barcodes. Looks up protein and calories on Open Food Facts.</p>
+    </div>
+    <p class="lbl" id="qa">QUICK ADD</p>
+    <div class="presets" role="group" aria-labelledby="qa">${PRESETS.map(([l, g, k]) => `<button class="chip" data-nadd-g="${g}" data-nadd-k="${k}" data-l="${l}">${l} <b>${g}g · ${k} kcal</b></button>`).join('')}</div>
+    <form class="inline" data-form="nutrition">
+      <label>Custom entry</label>
+      <div class="row"><input id="pIn" class="in wide" inputmode="numeric" placeholder="Protein g" aria-label="Protein grams"><input id="kIn" class="in wide" inputmode="numeric" placeholder="Calories" aria-label="Calories in kilocalories"></div>
+      <div class="row" style="margin-top:8px"><input id="lIn" class="in wide" placeholder="Label (optional)" aria-label="Food label"><button class="btn ghost">Add</button></div>
+    </form>
+    ${ents.length ? `<ul class="nlist">${ents.map((e, i) => `<li><span>${esc(e.l || 'Food')}<small>${e.src === 'scan' ? 'Scanned' : (e.src === 'custom' ? 'Custom' : 'Quick add')}</small></span><b>${e.g || 0} g · ${(e.kcal || 0).toLocaleString()} kcal</b><button class="x" data-pdel="${i}" aria-label="Remove ${esc(e.l || 'entry')}">✕</button></li>`).join('')}</ul>` : '<p class="mute small">Nothing logged today.</p>'}
+    <h3 class="sub">PROTEIN · LAST 7 DAYS</h3>
+    ${barChart(pvals, GOAL_P, `Daily protein for the last 7 days against a ${GOAL_P} gram goal.`)}
+    <h3 class="sub">CALORIES · LAST 7 DAYS</h3>
+    ${barChart(kvals, KG, `Daily calories for the last 7 days against a ${KG} kilocalorie goal.`)}
+  </section>
+  <section class="card"><h2>BODYWEIGHT</h2>
+   <div class="bigrow"><div><small>CURRENT</small><b>${fmtN(cur)}<span> lb</span></b></div><div><small>START</small><b>${START_BW}<span> lb</span></b></div><div><small>CHANGE</small><b class="${delta >= 0 ? 'up' : 'dn'}">${delta >= 0 ? '+' : ''}${fmtN(r1(delta))}<span> lb</span></b></div></div>
+   ${lineChart('c-bw', pts, { aria: `Bodyweight over ${pts.length} weigh-ins, from ${START_BW} to ${fmtN(cur)} pounds`, avg, minPad: 1.5, ref: START_BW, refLabel: 'start', read: p => `<b>${p.d}</b> · <b>${fmtN(p.y)} lb</b>` })}
+   <p class="readout" id="r-bw" aria-live="polite">7-day avg <b>${fmtN(r1(wavg))} lb</b> · 6'1" · BMI ${(cur * 703 / (73 * 73)).toFixed(1)}</p>
+   <p class="mute small"><span class="legend"><i class="avgk"></i> 7-day average</span></p>
+   <form class="inline" data-form="bw"><label for="bwIn">${todayBw ? 'Update today' : "Today's weigh-in"} (lb)</label><div class="row"><input id="bwIn" class="in wide" inputmode="decimal" placeholder="${fmtN(cur)}" value="${todayBw ? todayBw.lb : ''}"><button class="btn">${todayBw ? 'Update' : 'Log'}</button></div></form></section>`;
+}
+
+/* SCHEDULE */
+function viewSchedule() {
+  const T = today(), sug = suggestions();
+  const cards = sug.map(s => {
+    const sel = UI.swapSel[s.game] && s.opts.includes(UI.swapSel[s.game]) ? UI.swapSel[s.game] : s.opts[0];
+    return `<section class="swap" aria-labelledby="sw${s.game}"><p class="eyebrow warn">SWAP SUGGESTED</p>
+      <h3 id="sw${s.game}">Game ${fmtL(s.game)}. Legs or lifts the day before.</h3>
+      <p><b>${SESSIONS[s.w].name}</b> is on ${fmtL(s.from)}, the day before. Heavy lifting can wait. Move it to:</p>
+      ${s.opts.length ? `<div class="opts" role="radiogroup" aria-label="Move session to">${s.opts.map(k => `<button role="radio" aria-checked="${k === sel}" data-sel="${k}" data-game="${s.game}" class="opt ${k === sel ? 'on' : ''}">${fmtL(k)}${k === s.opts[0] ? '<small>suggested</small>' : ''}</button>`).join('')}</div>
+      <div class="two"><button class="btn" data-accept="${s.game}">Accept swap</button><button class="btn ghost" data-dismiss="${s.game}">Keep as is</button></div>` : `<p class="mute">No open day within 4 days. Consider a lighter session.</p><button class="btn ghost" data-dismiss="${s.game}">Keep as is</button>`}</section>`;
+  }).join('');
+  const list = Array.from({ length: 14 }, (_, i) => addDays(T, i)).map(k => {
+    const sc = schedFor(k), g = isGame(k), mv = hasMove(k), out = S.moves.find(m => m.from === k);
+    let main_ = '<span class="mute">Rest</span>';
+    if (g) main_ = `<span class="gm">${svgIcon.ball} GAME DAY</span>`;
+    else if (sc) main_ = `<b>${SESSIONS[sc].name}</b> <small>${SESSIONS[sc].when}</small>`;
+    return `<li class="${g ? 'g' : ''} ${k === T ? 'tod' : ''}"><div class="dd"><small>${DOW[dow(k)].toUpperCase()}</small><b>${parse(k).getDate()}</b></div><div class="dm">${main_}${mv ? `<small class="badge moved">Moved from ${fmtL(mv.from)}</small>` : ''}${out && !g ? `<small class="mute"> Moved to ${fmtL(out.to)}</small>` : ''}${S.logs[k] && S.logs[k].done ? '<small class="ok">Done</small>' : ''}</div></li>`;
+  }).join('');
+  const games = S.games.slice().sort();
+  return `<h1 class="pg">SCHEDULE</h1>
+  <section class="card"><h2>GAME DAYS</h2><p class="mute">Optional. Add a basketball game and I will check whether a lift lands the day before it. If it does, you get a swap to accept.</p>
+   <form class="inline" data-form="game"><label for="gIn">Game date</label><div class="row"><input id="gIn" class="in wide" type="date" min="${T}" value=""><button class="btn">Add game</button></div></form>
+   ${games.length ? `<ul class="glist">${games.map(g => `<li>${svgIcon.ball}<span>${fmtL(g)}${g < T ? ' <small class="mute">(past)</small>' : ''}</span><button class="x" data-gdel="${g}" aria-label="Remove game on ${fmtL(g)}">✕</button></li>`).join('')}</ul>` : '<p class="mute small">No games added.</p>'}</section>
+  ${cards}
+  <section class="card"><h2>NEXT 14 DAYS</h2><ul class="cal">${list}</ul></section>
+  <p class="foot">Base split: Tue Upper A · Thu Lower A · Sat Upper B · Sun Lower B</p>`;
+}
+
+
+/* ---------- barcode scan (Open Food Facts) ---------- */
+let qrCtl = null;
+function closeScanner() {
+  stopLiveScan();
+  UI.scan = null;
+  renderScan();
+}
+function stopLiveScan() {
+  try { if (qrCtl && qrCtl.stop) qrCtl.stop(); } catch (e) { }
+  qrCtl = null;
+  try { const v = $('#liveVideo'); if (v && v.srcObject) v.srcObject.getTracks().forEach(t => t.stop()); } catch (e) { }
+}
+function openScanner(opts) {
+  const force = !!(opts && (opts.mock || opts.forceMock));
+  UI.scan = { view: 'camera', mock: force, forceMock: force, live: false, error: '' };
+  renderScan();
+  if (force) return;
+  startLiveScan().catch(() => { if (UI.scan && UI.scan.view === 'camera') { UI.scan.mock = true; renderScan(); } });
+}
+function parseOFF(data, barcode) {
+  if (!data || data.status !== 1 || !data.product) return null;
+  const p = data.product, n = p.nutriments || {};
+  const name = p.product_name || p.product_name_en || 'Unknown product';
+  const brand = p.brands || '';
+  const serving = p.serving_size || '';
+  const pServ = num(n.proteins_serving), kServ = num(n['energy-kcal_serving']);
+  const p100 = num(n.proteins_100g != null ? n.proteins_100g : n.proteins);
+  const k100 = num(n['energy-kcal_100g'] != null ? n['energy-kcal_100g'] : n['energy-kcal']);
+  return {
+    barcode, name, brand, serving,
+    img: p.image_front_small_url || p.image_small_url || '',
+    perServing: (pServ != null || kServ != null) ? { protein: pServ == null ? 0 : r1(pServ), kcal: kServ == null ? 0 : Math.round(kServ) } : null,
+    per100: (p100 != null || k100 != null) ? { protein: p100 == null ? 0 : r1(p100), kcal: k100 == null ? 0 : Math.round(k100) } : null,
+    live: true
+  };
+}
+async function lookupBarcode(code) {
+  const barcode = String(code || '').replace(/\D/g, '');
+  if (barcode.length < 6) return toast('That barcode looks too short.');
+  UI.scan = UI.scan || { view: 'camera' };
+  UI.scan.loading = true; UI.scan.error = ''; renderScan();
+  try {
+    const r = await fetch('https://world.openfoodfacts.org/api/v2/product/' + barcode + '.json', { headers: { Accept: 'application/json' } });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const prod = parseOFF(await r.json(), barcode);
+    if (!prod || (!prod.perServing && !prod.per100)) {
+      UI.scan = { view: 'camera', mock: true, error: 'No protein or calorie data for that barcode. Try another packaged food.' };
+      renderScan(); return;
+    }
+    stopLiveScan();
+    UI.scan = { view: 'result', product: prod, qty: 1, grams: 100, mode: prod.perServing ? 'serving' : 'per100', live: true };
+    renderScan();
+  } catch (e) {
+    UI.scan = { view: 'camera', mock: true, error: 'Could not reach Open Food Facts. Check the connection and try again.' };
+    renderScan();
+  }
+}
+function scanTotals() {
+  const sc = UI.scan, p = sc && sc.product; if (!p) return { protein: 0, kcal: 0 };
+  if (sc.mode === 'serving' && p.perServing) {
+    const q = sc.qty || 1;
+    return { protein: r1((p.perServing.protein || 0) * q), kcal: Math.round((p.perServing.kcal || 0) * q) };
+  }
+  const g = sc.grams || 100;
+  return { protein: r1(((p.per100 && p.per100.protein) || 0) * g / 100), kcal: Math.round(((p.per100 && p.per100.kcal) || 0) * g / 100) };
+}
+function addScanResult() {
+  const sc = UI.scan; if (!sc || !sc.product) return;
+  const t = scanTotals(), T = today();
+  (S.protein[T] = S.protein[T] || []).push({ g: t.protein, kcal: t.kcal, l: sc.product.name, src: 'scan', barcode: sc.product.barcode });
+  save(); closeScanner(); render();
+  toast(`Added ${t.protein} g · ${t.kcal} kcal`, 'good');
+}
+async function startLiveScan() {
+  if (UI.scan && UI.scan.forceMock) return Promise.reject(new Error('mock'));
+  const host = $('#qrHost');
+  // BarcodeDetector first
+  if (window.BarcodeDetector && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    const video = $('#liveVideo'); if (!video) return Promise.reject(new Error('no video'));
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    video.srcObject = stream; await video.play();
+    UI.scan.live = true; UI.scan.mock = false; renderScan();
+    // re-get video after render
+    const v = $('#liveVideo'); if (v && !v.srcObject) { v.srcObject = stream; await v.play(); }
+    const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'] });
+    const tick = async () => {
+      if (!UI.scan || UI.scan.view !== 'camera') return;
+      try { const v2 = $('#liveVideo'); if (v2 && v2.readyState >= 2) { const codes = await det.detect(v2); if (codes && codes[0]) return lookupBarcode(codes[0].rawValue); } } catch (e) { }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    return;
+  }
+  if (window.Html5Qrcode && navigator.mediaDevices) {
+    const el = $('#qrHost'); if (!el) return Promise.reject(new Error('no host'));
+    const qr = new Html5Qrcode('qrHost');
+    qrCtl = qr;
+    await qr.start({ facingMode: 'environment' }, { fps: 8, qrbox: { width: 220, height: 140 } }, text => { if (text) lookupBarcode(text); }, () => { });
+    UI.scan.live = true; UI.scan.mock = false;
+    return;
+  }
+  return Promise.reject(new Error('no scanner api'));
+}
+function renderScan() {
+  const root = $('#scanRoot'); if (!root) return;
+  const sc = UI.scan;
+  if (!sc) { root.innerHTML = ''; return; }
+  if (sc.view === 'result' && sc.product) {
+    const p = sc.product, tot = scanTotals();
+    const img = p.img || (p.barcode === '0811620021968' ? 'art/core-power-26.jpg' : '');
+    const servingUi = p.perServing ? `<div class="qty"><span>Servings</span><button type="button" data-qty="-0.5" aria-label="Fewer servings">−</button><b>${sc.qty}</b><button type="button" data-qty="0.5" aria-label="More servings">+</button><small>${esc(p.serving || 'serving')}</small></div>` : `<div class="qty"><label for="gAmt">Grams</label><input id="gAmt" class="in wide" inputmode="numeric" value="${sc.grams}" aria-label="Grams of product"></div><p class="mute small">Per 100 g: ${p.per100 ? p.per100.protein + ' g protein, ' + p.per100.kcal + ' kcal' : '—'}</p>`;
+    root.innerHTML = `<div class="scan-ov" role="dialog" aria-modal="true" aria-labelledby="scanTitle">
+      <div class="scan-sheet">
+        <h2 id="scanTitle">SCAN RESULT</h2>
+        <p class="mute small">${p.live ? 'Looked up live on Open Food Facts.' : 'Example data.'} Barcode ${esc(p.barcode)}</p>
+        <div class="result-card">
+          <div class="rhead">${img ? `<img src="${esc(img)}" alt="">` : ''}<div><h3>${esc(p.name)}</h3><p class="mute small">${esc(p.brand)}</p></div></div>
+          ${servingUi}
+          <div class="result-macros"><div><small>Protein</small><b>${tot.protein} g</b></div><div><small>Calories</small><b>${tot.kcal}</b></div></div>
+          <button class="btn" type="button" data-add-scan>Add to today</button>
+          <button class="btn ghost" type="button" data-scan-close>Cancel</button>
+        </div>
+      </div>
+    </div>`;
+    const gAmt = $('#gAmt');
+    if (gAmt) gAmt.addEventListener('input', () => { UI.scan.grams = Math.max(1, num(gAmt.value) || 1); const t = scanTotals(); const b = $$('.result-macros b'); if (b[0]) b[0].textContent = t.protein + ' g'; if (b[1]) b[1].textContent = String(t.kcal); });
+    return;
+  }
+  // camera / mock
+  root.innerHTML = `<div class="scan-ov" role="dialog" aria-modal="true" aria-labelledby="scanTitle">
+    <div class="scan-sheet">
+      <h2 id="scanTitle">SCAN BARCODE</h2>
+      <p class="mute small">Point the camera at a packaged-food barcode, or type the number. Scanning only works for packaged foods with barcodes.</p>
+      <div class="viewfinder">
+        <video id="liveVideo" autoplay playsinline muted ${sc.mock || sc.forceMock ? 'hidden' : ''}></video>
+        <div id="qrHost" ${sc.mock || sc.forceMock ? 'hidden' : ''}></div>
+        ${(sc.mock || sc.forceMock) && !sc.live ? '<div class="mock-code" aria-hidden="true"></div>' : ''}
+        <div class="scan-frame" aria-hidden="true"></div>
+        <div class="scan-laser" aria-hidden="true"></div>
+        <p class="scan-hint">${sc.loading ? 'Looking up product…' : (sc.live ? 'Scanning…' : 'Camera preview')}</p>
+      </div>
+      ${sc.error ? `<p class="mute small" style="color:#B91C1C">${esc(sc.error)}</p>` : ''}
+      <form class="inline" data-form="barcode"><label for="bcIn">Manual barcode</label><div class="row"><input id="bcIn" class="in wide" inputmode="numeric" placeholder="e.g. 0811620021968" aria-label="Barcode number"><button type="button" class="btn" data-scan-lookup>Look up</button></div></form>
+      <button class="btn ghost" type="button" data-scan-close style="width:100%;margin-top:10px">Close</button>
+    </div>
+  </div>`;
+}
+
+/* ---------- events ---------- */
+function ensureLog(date, sid) { if (!S.logs[date]) S.logs[date] = { w: sid, sets: {}, variants: {}, done: false }; return S.logs[date]; }
+function readRow(row) { const g = f => { const e = $(`[data-f="${f}"]`, row); return e ? e.value.trim() : null; }; return { w: g('w'), r: g('r') }; }
+main.addEventListener('change', e => {
+  const inp = e.target.closest('[data-hero-file]'); if (!inp || !inp.files || !inp.files[0]) return;
+  const f = inp.files[0]; if (!f.type.startsWith('image/')) return toast('Choose a photo.');
+  compressPhoto(f).then(d => { setPhoto(d); render(); toast('Photo saved on this device only.', 'good'); }).catch(() => toast('Could not use that image. Try a smaller one.'));
+});
+main.addEventListener('input', e => {
+  const row = e.target.closest('.set'); if (!row) return;
+  const card = row.closest('.ex'), v = UI.view, sid = sessionFor(v), log = ensureLog(v, sid), id = card.dataset.ex, i = +row.dataset.i;
+  const arr = log.sets[id] = log.sets[id] || [], cur = readRow(row);
+  arr[i] = { w: cur.w == null ? '' : cur.w, r: cur.r, done: arr[i] ? arr[i].done : false };
+  for (let j = 0; j < i; j++) if (!arr[j]) arr[j] = { w: '', r: '', done: false };
+  if (arr[i].done) { arr[i].done = false; row.classList.remove('done', 'pr'); $('.chk', row).setAttribute('aria-pressed', 'false'); }
+  save();
+});
+main.addEventListener('focusin', e => { if (e.target.matches('.set .in')) setTimeout(() => e.target.select(), 0); });
+main.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.set .in')) { e.preventDefault(); $('.chk', e.target.closest('.set')).click(); } });
+main.addEventListener('click', e => {
+  const t = e.target.closest('button, a'); if (!t) return;
+  const T = today();
+  if (t.matches('[data-go]')) { e.preventDefault(); return go(t.dataset.go); }
+  if (t.dataset.view) { UI.view = t.dataset.view; UI.pickStart = false; return render(); }
+  if (t.matches('[data-startpick]')) { UI.pickStart = !UI.pickStart; return render(); }
+  if (t.matches('[data-clear-art]')) { setPhoto(''); render(); return toast('Inspiration photo removed.'); }
+  if (t.dataset.start) { ensureLog(UI.view, t.dataset.start); UI.pickStart = false; save(); return render(); }
+  if (t.matches('.chk')) return toggleSet(t);
+  if (t.matches('[data-add]')) { const id = t.closest('.ex').dataset.ex, log = ensureLog(UI.view, sessionFor(UI.view)), ex = SESSIONS[log.w].ex.find(x => x.id === id), arr = log.sets[id] = log.sets[id] || []; while (arr.length < ex.sets.length) arr.push({ w: '', r: '', done: false }); arr.push({ w: '', r: '', done: false }); save(); return render(); }
+  if (t.dataset.variant) { const id = t.closest('.ex').dataset.ex, log = ensureLog(UI.view, sessionFor(UI.view)); log.variants = log.variants || {}; log.variants[id] = t.dataset.variant; S.lastVariant[id] = t.dataset.variant; save(); return render(); }
+  if (t.matches('[data-finish]')) {
+    const log = S.logs[UI.view]; const n = log ? volumeOf(log).sets : 0;
+    if (!n) return toast('Log at least one set first.');
+    log.done = true; log.t = new Date().toISOString(); save(); render(); window.scrollTo(0, 0); return toast(`Session complete. Streak ${streakInfo().cur}.`, 'good');
+  }
+  if (t.matches('[data-reopen]')) { S.logs[UI.view].done = false; save(); return render(); }
+  if (t.dataset.lift) { UI.lift = t.dataset.lift; return render(); }
+  if (t.dataset.naddG) { const g = +t.dataset.naddG, kcal = +t.dataset.naddK || 0; (S.protein[T] = S.protein[T] || []).push({ g, kcal, l: t.dataset.l || 'Quick add', src: 'quick' }); save(); render(); return toast(`+${g} g · +${kcal} kcal`, proteinOf(T) >= GOAL_P && kcalOf(T) >= kcalGoal() ? 'good' : ''); }
+  if (t.matches('[data-scan]')) { openScanner({ mock: true }); return; }
+  if (t.matches('[data-scan-close]')) { closeScanner(); return; }
+  if (t.matches('[data-scan-lookup]')) { const v = ($('#bcIn') && $('#bcIn').value || '').replace(/\s+/g, ''); if (!v) return toast('Enter a barcode first.'); return lookupBarcode(v); }
+  if (t.matches('[data-qty]')) { if (UI.scan && UI.scan.view === 'result') { UI.scan.qty = Math.max(0.25, r1((UI.scan.qty || 1) + (+t.dataset.qty))); renderScan(); } return; }
+  if (t.matches('[data-add-scan]')) { return addScanResult(); }
+  if (t.dataset.pdel) { S.protein[T].splice(+t.dataset.pdel, 1); save(); return render(); }
+  if (t.dataset.sel) { UI.swapSel[t.dataset.game] = t.dataset.sel; return render(); }
+  if (t.dataset.accept) {
+    const s = suggestions().find(x => x.game === t.dataset.accept); if (!s) return;
+    const to = UI.swapSel[s.game] && s.opts.includes(UI.swapSel[s.game]) ? UI.swapSel[s.game] : s.opts[0]; if (!to) return;
+    applyMove(s.from, to, s.w, s.game); save(); render(); return toast(`${SESSIONS[s.w].name} moved to ${fmtL(to)}.`, 'good');
+  }
+  if (t.dataset.dismiss) { S.dismissed.push(t.dataset.dismiss); save(); render(); return toast('Keeping the original day.'); }
+  if (t.dataset.gdel) { const g = t.dataset.gdel; S.games = S.games.filter(x => x !== g); S.moves = S.moves.filter(m => m.game !== g); S.dismissed = S.dismissed.filter(x => x !== g); save(); return render(); }
+});
+document.addEventListener('submit', e => {
+  if (e.target.dataset.form === 'barcode') {
+    e.preventDefault();
+    const v = ($('#bcIn') && $('#bcIn').value || '').replace(/\s+/g,'');
+    if (!v) return toast('Enter a barcode first.');
+    return lookupBarcode(v);
+  }
+});
+main.addEventListener('submit', e => {
+  e.preventDefault(); const f = e.target.dataset.form, T = today(), inp = $('input', e.target);
+  if (f === 'bw') {
+    const v = num(inp.value); if (!v || v < 80 || v > 400) return toast('Enter a weight between 80 and 400 lb.');
+    S.bw = S.bw.filter(x => x.d !== T); S.bw.push({ d: T, lb: r1(v) }); S.bw.sort((a, b) => a.d < b.d ? -1 : 1); save(); render(); return toast(`Logged ${fmtN(r1(v))} lb.`, 'good');
+  }
+  if (f === 'nutrition') {
+    const g = Math.round(num($('#pIn').value) || 0), kcal = Math.round(num($('#kIn').value) || 0), l = ($('#lIn').value || 'Custom').trim();
+    if ((g < 0 || g > 200) || (kcal < 0 || kcal > 5000) || (!g && !kcal)) return toast('Enter protein (0–200 g) and/or calories (0–5000).');
+    (S.protein[T] = S.protein[T] || []).push({ g, kcal, l, src: 'custom' }); save(); render(); return toast(`+${g} g · +${kcal} kcal`);
+  }
+  if (f === 'game') {
+    const v = inp.value; if (!v) return toast('Pick a game date first.');
+    if (v < T) return toast('Pick today or a future date.'); if (isGame(v)) return toast('That game is already added.');
+    S.games.push(v); S.dismissed = S.dismissed.filter(x => x !== v); save(); render();
+    const s = suggestions().find(x => x.game === v); return toast(s ? `Game added. Lifts on ${fmtL(s.from)} conflict. See the swap.` : 'Game added. No lift conflicts.', s ? 'warn' : 'good');
+  }
+});
+function toggleSet(btn) {
+  const row = btn.closest('.set'), card = row.closest('.ex'), v = UI.view, log = ensureLog(v, sessionFor(v)), id = card.dataset.ex, i = +row.dataset.i;
+  const ex = SESSIONS[log.w].ex.find(x => x.id === id), arr = log.sets[id] = log.sets[id] || [];
+  while (arr.length < i) arr.push({ w: '', r: '', done: false });
+  if (arr[i] && arr[i].done) { arr[i].done = false; save(); return render(); }
+  const c = readRow(row), r = num(c.r), w = c.w == null ? 0 : num(c.w);
+  if (!r || (ex.kind === 'wr' && w == null)) { toast(ex.kind === 'wr' ? 'Enter weight and reps first.' : 'Enter reps first.'); const inp = $('.in:placeholder-shown', row) || $('.in', row); return inp && inp.focus(); }
+  const before = computeStats(); arr[i] = { w: ex.kind === 'wr' ? w : '', r, done: true }; save();
+  const after = computeStats(), lid = liftId(log, ex), a = (after.by[lid] || []).find(s => s.d === v), hadPrev = (before.by[lid] || []).some(s => s.d < v);
+  render();
+  if (a && a.pr) { toast(`NEW PR · ${LIFTS[lid].name} e1RM ${Math.round(a.e)} lb`, 'pr'); navigator.vibrate && navigator.vibrate([30, 40, 60]); }
+  else toast(['Logged. Stay cold.', 'Set banked.', 'Output recorded.', 'Next.'][i % 4]);
+}
+$('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { UI.pickStart = false; if (b.dataset.tab === 'train') UI.view = today(); go(b.dataset.tab); } });
+const dlg = $('#settings');
+$('#openSettings').addEventListener('click', () => { dlg.showModal(); });
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+function confirmBtn(id, label, fn) {
+  const b = $(id); b.addEventListener('click', () => {
+    if (UI.confirm === id) { UI.confirm = null; b.textContent = label; fn(); dlg.close(); return; }
+    UI.confirm = id; b.textContent = 'Tap again to confirm'; setTimeout(() => { if (UI.confirm === id) { UI.confirm = null; b.textContent = label; } }, 4000);
+  });
+}
+confirmBtn('#resetDemo', 'Load sample data', () => { S = seed(); save(); UI.view = today(); UI.lift = 'bench'; UI.tab = 'train'; render(); toast('Sample data loaded.', 'good'); });
+confirmBtn('#clearAll', 'Start fresh (empty log)', () => { S = { v: 1, logs: {}, bw: [{ d: today(), lb: START_BW }], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL }; save(); UI.view = today(); render(); toast('Fresh start. Weigh-in set to 188 lb.'); });
+
+
+$('#scanRoot').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.matches('[data-scan-close]')) { closeScanner(); return; }
+  if (t.matches('[data-scan-lookup]')) { const v = ($('#bcIn') && $('#bcIn').value || '').replace(/\s+/g, ''); if (!v) return toast('Enter a barcode first.'); return lookupBarcode(v); }
+  if (t.matches('[data-qty]')) { if (UI.scan && UI.scan.view === 'result') { UI.scan.qty = Math.max(0.25, r1((UI.scan.qty || 1) + (+t.dataset.qty))); renderScan(); } return; }
+  if (t.matches('[data-add-scan]')) { return addScanResult(); }
+});
+$('#openSettings').addEventListener('click', () => { const g = $('#kcalGoal'); if (g) g.value = kcalGoal(); });
+$('#saveKcal').addEventListener('click', () => {
+  const v = Math.round(num($('#kcalGoal').value));
+  if (!v || v < 1200 || v > 6000) return toast('Enter a daily goal between 1,200 and 6,000 kcal.');
+  S.kcalGoal = v; save(); toast('Calorie goal set to ' + v.toLocaleString() + ' kcal/day.', 'good');
+  if (UI.tab === 'body') render();
+});
+
+load(); render();
+renderScan();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { });
+
+window.__demo = {
+  openScanner: () => openScanner({ mock: true }),
+  showResult: (prod) => { stopLiveScan(); UI.scan = { view: 'result', product: prod, qty: 1, grams: 100, mode: prod.perServing ? 'serving' : 'per100', live: !!prod.live }; renderScan(); },
+  lookup: lookupBarcode
+};
