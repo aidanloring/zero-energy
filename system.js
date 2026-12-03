@@ -171,7 +171,7 @@ function viewSystem() {
     ${recentPens.length ? `<div class="caution small"><b>[ PENALTY LOG · 7 DAYS ]</b>${recentPens.map(p => `${fmtL(p.d)}: ${sysFmt(p.kcal)} kcal &gt; ${sysFmt(p.cap)} · −${p.xp} XP`).join('<br>')}</div>` : ''}
   </section>
   <section class="sys" aria-label="Stats">${sysHead('[STATS]')}
-    <div class="stats">${['STR', 'AGI', 'VIT', 'SEN', 'END'].map(k => { const d = now[k] - past[k]; return `<div class="stat"><div><span>${k}</span><small>${SYS_STAT_INFO[k]}</small></div><b>${now[k]}${d > 0 ? `<i>▲${d}</i>` : ''}</b></div>`; }).join('')}</div>
+    <div class="stats">${['STR', 'AGI', 'VIT', 'SEN', 'END'].map(k => { const d = now[k] - past[k]; return `<div class="stat"><div><span>${k}</span></div><b>${now[k]}${d > 0 ? `<i>▲${d}</i>` : ''}</b></div>`; }).join('')}</div>
     <p class="src">Derived from your lifting log only. ▲ = gain in the last 14 days. ${sysFmt(now._sets)} sets · ${sysFmt(now._reps)} reps · ${sysFmt(now._vol)} lb lifted.</p>
   </section>
   ${sysQuest(x)}
