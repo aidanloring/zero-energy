@@ -1,11 +1,14 @@
 'use strict';
 /* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
+const APP_VERSION = 'v6';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
 const GOAL_P = 190, GOAL_KCAL = 2900, START_BW = 188;
-const kcalGoal = () => (S && S.kcalGoal) || GOAL_KCAL;
+const parseGoal = v => { const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '').replace(/\s/g, '')); return isFinite(n) ? Math.round(n) : null; };
+const kcalGoal = () => (S && S.kcalGoal > 0) ? S.kcalGoal : GOAL_KCAL;
+const proteinGoal = () => (S && S.proteinGoal > 0) ? S.proteinGoal : GOAL_P;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -95,7 +98,7 @@ const MOTTOS = ['No technique. No shortcuts. Just output.', 'Zero cursed energy.
 let S;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage full or blocked'); } };
 function emptyState() {
-  return { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL };
+  return { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL, proteinGoal: GOAL_P };
 }
 function load() {
   try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) return; } } catch (e) { }
@@ -108,7 +111,7 @@ function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Ma
 const PROG = { bench: [95, 135, 5], latpd: [70, 110, 5], sdp: [25, 45, 5], cablerow: [70, 110, 5], lateral: [8, 17.5, 2.5], squat: [95, 155, 5], rdl: [75, 135, 5], legpress: [180, 270, 10], legcurl: [50, 90, 5], calf: [80, 140, 5], incline: [30, 50, 5], pullup: [0, 0, 5], apullup: [80, 35, 5], dbrow: [25, 50, 5], curl: [15, 30, 2.5], pushdown: [25, 50, 5], goblet: [30, 55, 5], lunge: [15, 35, 5], hipthrust: [95, 185, 5], legext: [50, 90, 5] };
 function seed() {
   const rnd = mulberry(1737), T = today(), N = 72;
-  const st = { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL };
+  const st = { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal() };
   let n = 0;
   for (let ago = N; ago >= 1; ago--) {
     const k = addDays(T, -ago), sid = BASE[dow(k)];
@@ -496,12 +499,12 @@ function viewBody() {
   const avg = pts.map((p, i) => { const win = pts.filter(q => q.t <= p.t && q.t > p.t - 7); return { t: p.t, y: win.reduce((a, q) => a + q.y, 0) / win.length }; });
   const week = bw.filter(e => diff(T, e.d) <= 7), wavg = week.length ? week.reduce((a, e) => a + e.lb, 0) / week.length : cur;
   const todayBw = bw.find(e => e.d === T);
-  const KG = kcalGoal();
-  const pTot = proteinOf(T), kTot = kcalOf(T), pLeft = Math.max(0, GOAL_P - pTot), kLeft = Math.max(0, KG - kTot);
+  const KG = kcalGoal(), PG = proteinGoal();
+  const pTot = proteinOf(T), kTot = kcalOf(T), pLeft = Math.max(0, PG - pTot), kLeft = Math.max(0, KG - kTot);
   const ents = S.protein[T] || [];
   const days = Array.from({ length: 7 }, (_, i) => addDays(T, i - 6));
   const pvals = days.map(proteinOf), kvals = days.map(kcalOf);
-  const pHit = pvals.filter(v => v >= GOAL_P).length, kHit = kvals.filter(v => v >= KG).length;
+  const pHit = pvals.filter(v => v >= PG).length, kHit = kvals.filter(v => v >= KG).length;
   const barChart = (vals, goal, label) => {
     const mx = Math.max(goal * 1.1, ...vals, 1), gy = 110 - goal / mx * 100;
     const bars = days.map((k, i) => { const h = vals[i] / mx * 100, x = 22 + i * 44; return `<g><rect x="${x}" y="${110 - h}" width="28" height="${h}" rx="2" class="bar ${vals[i] >= goal ? 'hit' : ''} ${k === T ? 'cur' : ''}"/><text x="${x + 14}" y="126" class="ax" text-anchor="middle">${DOW[dow(k)][0]}</text><text x="${x + 14}" y="${105 - h}" class="ax val" text-anchor="middle">${vals[i] ? (goal > 500 ? Math.round(vals[i] / 100) / 10 + 'k' : vals[i]) : ''}</text></g>`; }).join('');
@@ -510,7 +513,7 @@ function viewBody() {
   return `<h1 class="pg">NUTRITION</h1>
   <section class="card protein-card">
     <div class="macros">
-      ${metricBlock('PROTEIN', pTot, 'g', GOAL_P, 'g', pLeft, 'g', pTot / GOAL_P, 'Goal hit')}
+      ${metricBlock('PROTEIN', pTot, 'g', PG, 'g', pLeft, 'g', pTot / PG, 'Goal hit')}
       ${metricBlock('CALORIES', kTot, '', KG, 'kcal', kLeft, 'kcal', kTot / KG, 'Goal hit')}
     </div>
     <p class="mute small">${pHit}/7 days at protein goal · ${kHit}/7 days at calorie goal</p>
@@ -528,7 +531,7 @@ function viewBody() {
     </form>
     ${ents.length ? `<ul class="nlist">${ents.map((e, i) => `<li><span>${esc(e.l || 'Food')}<small>${e.src === 'scan' ? 'Scanned' : (e.src === 'custom' ? 'Custom' : 'Quick add')}</small></span><b>${e.g || 0} g · ${(e.kcal || 0).toLocaleString()} kcal</b><button class="x" data-pdel="${i}" aria-label="Remove ${esc(e.l || 'entry')}">✕</button></li>`).join('')}</ul>` : '<p class="mute small">Nothing logged today.</p>'}
     <h3 class="sub">PROTEIN · LAST 7 DAYS</h3>
-    ${barChart(pvals, GOAL_P, `Daily protein for the last 7 days against a ${GOAL_P} gram goal.`)}
+    ${barChart(pvals, PG, `Daily protein for the last 7 days against a ${PG} gram goal.`)}
     <h3 class="sub">CALORIES · LAST 7 DAYS</h3>
     ${barChart(kvals, KG, `Daily calories for the last 7 days against a ${KG} kilocalorie goal.`)}
   </section>
@@ -754,7 +757,7 @@ main.addEventListener('click', e => {
   }
   if (t.matches('[data-reopen]')) { S.logs[UI.view].done = false; save(); return render(); }
   if (t.dataset.lift) { UI.lift = t.dataset.lift; return render(); }
-  if (t.dataset.naddG) { const g = +t.dataset.naddG, kcal = +t.dataset.naddK || 0; (S.protein[T] = S.protein[T] || []).push({ g, kcal, l: t.dataset.l || 'Quick add', src: 'quick' }); save(); render(); return toast(`+${g} g · +${kcal} kcal`, proteinOf(T) >= GOAL_P && kcalOf(T) >= kcalGoal() ? 'good' : ''); }
+  if (t.dataset.naddG) { const g = +t.dataset.naddG, kcal = +t.dataset.naddK || 0; (S.protein[T] = S.protein[T] || []).push({ g, kcal, l: t.dataset.l || 'Quick add', src: 'quick' }); save(); render(); return toast(`+${g} g · +${kcal} kcal`, proteinOf(T) >= proteinGoal() && kcalOf(T) >= kcalGoal() ? 'good' : ''); }
   if (t.matches('[data-scan]')) { openScanner({ mock: true }); return; }
   if (t.matches('[data-scan-close]')) { closeScanner(); return; }
   if (t.matches('[data-scan-lookup]')) { const v = ($('#bcIn') && $('#bcIn').value || '').replace(/\s+/g, ''); if (!v) return toast('Enter a barcode first.'); return lookupBarcode(v); }
@@ -811,8 +814,48 @@ function toggleSet(btn) {
 }
 $('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { UI.pickStart = false; if (b.dataset.tab === 'train') UI.view = today(); go(b.dataset.tab); } });
 const dlg = $('#settings');
-$('#openSettings').addEventListener('click', () => { dlg.showModal(); });
-dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+function fillGoals() {
+  const k = $('#kcalGoal'), p = $('#proteinGoal');
+  if (k) k.value = String(kcalGoal());
+  if (p) p.value = String(proteinGoal());
+}
+function saveGoals() {
+  const k = parseGoal($('#kcalGoal') && $('#kcalGoal').value);
+  const p = parseGoal($('#proteinGoal') && $('#proteinGoal').value);
+  if (k == null || k < 1200 || k > 6000) { toast('Enter a daily calorie goal between 1,200 and 6,000 kcal.'); return false; }
+  if (p == null || p < 50 || p > 400) { toast('Enter a daily protein goal between 50 and 400 g.'); return false; }
+  S.kcalGoal = k; S.proteinGoal = p; save();
+  fillGoals();
+  toast('Goals set: ' + p + ' g protein · ' + k.toLocaleString() + ' kcal/day.', 'good');
+  render();
+  return true;
+}
+function requestCloseSettings() {
+  const kEl = $('#kcalGoal'), pEl = $('#proteinGoal');
+  const k = parseGoal(kEl && kEl.value), p = parseGoal(pEl && pEl.value);
+  const changed = (k != null && k !== kcalGoal()) || (p != null && p !== proteinGoal()) ||
+    (kEl && String(kEl.value).replace(/,/g, '').replace(/\s/g, '') !== String(kcalGoal())) ||
+    (pEl && String(pEl.value).replace(/,/g, '').replace(/\s/g, '') !== String(proteinGoal()));
+  if (changed) { if (!saveGoals()) return; }
+  dlg.close();
+}
+$('#openSettings').addEventListener('click', () => { fillGoals(); dlg.showModal(); });
+dlg.addEventListener('click', e => { if (e.target === dlg) requestCloseSettings(); });
+const settingsForm = $('#settingsForm');
+if (settingsForm) settingsForm.addEventListener('submit', e => { e.preventDefault(); saveGoals(); });
+function maybeSaveGoals() {
+  const k = parseGoal($('#kcalGoal') && $('#kcalGoal').value);
+  const p = parseGoal($('#proteinGoal') && $('#proteinGoal').value);
+  if (k == null || p == null || k < 1200 || k > 6000 || p < 50 || p > 400) return;
+  if (k === kcalGoal() && p === proteinGoal()) return;
+  saveGoals();
+}
+['kcalGoal', 'proteinGoal'].forEach(id => {
+  const el = $('#' + id); if (!el) return;
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveGoals(); } });
+  el.addEventListener('change', maybeSaveGoals);
+  el.addEventListener('blur', maybeSaveGoals);
+});
 function confirmBtn(id, label, fn) {
   const b = $(id); b.addEventListener('click', () => {
     if (UI.confirm === id) { UI.confirm = null; b.textContent = label; fn(); dlg.close(); return; }
@@ -820,7 +863,7 @@ function confirmBtn(id, label, fn) {
   });
 }
 confirmBtn('#resetDemo', 'Load sample data', () => { S = seed(); save(); UI.view = today(); UI.lift = 'bench'; UI.tab = 'train'; render(); toast('Sample data loaded.', 'good'); });
-confirmBtn('#clearAll', 'Start fresh (empty log)', () => { S = { v: 1, logs: {}, bw: [{ d: today(), lb: START_BW }], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL }; save(); UI.view = today(); render(); toast('Fresh start. Weigh-in set to 188 lb.'); });
+confirmBtn('#clearAll', 'Start fresh (empty log)', () => { S = { v: 1, logs: {}, bw: [{ d: today(), lb: START_BW }], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal() }; save(); UI.view = today(); render(); toast('Fresh start. Weigh-in set to 188 lb.'); });
 
 
 $('#scanRoot').addEventListener('click', e => {
@@ -830,19 +873,25 @@ $('#scanRoot').addEventListener('click', e => {
   if (t.matches('[data-qty]')) { if (UI.scan && UI.scan.view === 'result') { UI.scan.qty = Math.max(0.25, r1((UI.scan.qty || 1) + (+t.dataset.qty))); renderScan(); } return; }
   if (t.matches('[data-add-scan]')) { return addScanResult(); }
 });
-$('#openSettings').addEventListener('click', () => { const g = $('#kcalGoal'); if (g) g.value = kcalGoal(); });
-$('#saveKcal').addEventListener('click', () => {
-  const v = Math.round(num($('#kcalGoal').value));
-  if (!v || v < 1200 || v > 6000) return toast('Enter a daily goal between 1,200 and 6,000 kcal.');
-  S.kcalGoal = v; save(); toast('Calorie goal set to ' + v.toLocaleString() + ' kcal/day.', 'good');
-  if (UI.tab === 'body') render();
-});
+$('#saveGoals').addEventListener('click', () => saveGoals());
+$('#closeSettings').addEventListener('click', () => requestCloseSettings());
 
 load(); render();
 renderScan();
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  navigator.serviceWorker.register('sw.js').catch(() => { });
+  if (navigator.serviceWorker.controller) {
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading) return;
+      reloading = true;
+      location.reload();
+    });
+  }
+}
 
 window.__demo = {
+  version: APP_VERSION,
   openScanner: () => openScanner({ mock: true }),
   showResult: (prod) => { stopLiveScan(); UI.scan = { view: 'result', product: prod, qty: 1, grams: 100, mode: prod.perServing ? 'serving' : 'per100', live: !!prod.live }; renderScan(); },
   lookup: lookupBarcode
