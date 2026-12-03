@@ -2,7 +2,7 @@
 /* ZERO ENERGY — SYSTEM layer (v10). Loaded before app.js; only uses app.js globals at call time.
    Everything here is derived from localStorage data on each render. Only "already shown" flags are stored (S.sys). */
 const SYS = {
-  K: 890, EXP: 1.5,               // XP needed to reach level n = K * (n-1)^EXP
+  K: 200, EXP: 1.5,               // XP needed to reach level n = K * (n-1)^EXP
   SET: 10, MAIN: 5, PR: 75, DONE: 50, PROTEIN: 40,
   STREAK_STEP: 0.02, STREAK_CAP: 1.5,
   KCAL_OVER: 1.10, KCAL_PEN: 50,
