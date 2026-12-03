@@ -1,0 +1,265 @@
+'use strict';
+/* ZERO ENERGY — SYSTEM layer (v10). Loaded before app.js; only uses app.js globals at call time.
+   Everything here is derived from localStorage data on each render. Only "already shown" flags are stored (S.sys). */
+const SYS = {
+  K: 890, EXP: 1.5,               // XP needed to reach level n = K * (n-1)^EXP
+  SET: 10, MAIN: 5, PR: 75, DONE: 50, PROTEIN: 40,
+  STREAK_STEP: 0.02, STREAK_CAP: 1.5,
+  KCAL_OVER: 1.10, KCAL_PEN: 50,
+  RANKS: [['E', 1], ['D', 5], ['C', 10], ['B', 20], ['A', 35], ['S', 50]]
+};
+const sysCum = n => Math.round(SYS.K * Math.pow(Math.max(0, n - 1), SYS.EXP));
+const sysLevelOf = x => { let n = 1; while (n < 99 && sysCum(n + 1) <= x) n++; return n; };
+const sysRankOf = lv => { let r = 'E'; SYS.RANKS.forEach(([k, m]) => { if (lv >= m) r = k; }); return r; };
+const sysRankIdx = r => SYS.RANKS.findIndex(x => x[0] === r);
+const sysCap = () => Math.round(kcalGoal() * SYS.KCAL_OVER);
+const sysFmt = n => Math.round(n).toLocaleString('en-US');
+
+/* Per-day lifting XP inputs */
+function sysDayLift(d, prsByDay) {
+  const log = S.logs[d]; if (!log) return null;
+  const sess = SESSIONS[log.w]; if (!sess) return null;
+  let sets = 0, main = 0;
+  sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => { if (s && s.done) { sets++; if (ex.main) main++; } }));
+  if (!sets) return null;
+  return { sets, main, prs: prsByDay[d] || 0, done: log.done ? 1 : 0 };
+}
+
+/* Full deterministic XP replay up to `upTo` (default today). */
+function sysXP(upTo) {
+  const T = today(), end = upTo || T, stats = computeStats(), prsByDay = {};
+  stats.prs.forEach(p => { prsByDay[p.d] = (prsByDay[p.d] || 0) + 1; });
+  const keys = [...Object.keys(S.logs), ...Object.keys(S.protein || {})].filter(k => k <= end).sort();
+  const res = { total: 0, days: {}, pens: [], lv: 1, rank: 'E', run: 0 };
+  if (!keys.length) return res;
+  const PG = proteinGoal(), KG = kcalGoal(), cap = Math.round(KG * SYS.KCAL_OVER);
+  let total = 0, run = 0;
+  for (let d = keys[0]; d <= end; d = addDays(d, 1)) {
+    const day = { lift: 0, mult: 1, sets: 0, main: 0, prs: 0, done: 0, protein: 0, pen: 0, kcal: 0 };
+    const L = sysDayLift(d, prsByDay), l = S.logs[d], sched = sessionFor(d);
+    if (L) {
+      day.mult = 1 + Math.min(SYS.STREAK_CAP - 1, SYS.STREAK_STEP * run);
+      Object.assign(day, L);
+      day.base = L.sets * SYS.SET + L.main * SYS.MAIN + L.prs * SYS.PR + L.done * SYS.DONE;
+      day.lift = Math.round(day.base * day.mult);
+      day.run = run;
+    }
+    if (l && l.done) run++; else if (sched && d < T) run = 0;
+    if (S.protein && S.protein[d] && proteinOf(d) >= PG) day.protein = SYS.PROTEIN;
+    total += day.lift + day.protein;
+    day.kcal = kcalOf(d);
+    if (day.kcal > cap) {
+      const floor = sysCum(sysLevelOf(total));            // level can never drop
+      const after = Math.max(floor, total - SYS.KCAL_PEN);
+      day.pen = Math.round(total - after); total = after;
+      res.pens.push({ d, kcal: day.kcal, cap, xp: day.pen });
+    }
+    day.net = day.lift + day.protein - day.pen;
+    res.days[d] = day;
+  }
+  res.total = total; res.run = run; res.lv = sysLevelOf(total); res.rank = sysRankOf(res.lv);
+  return res;
+}
+
+/* Attribute stats: weightlifting data only. */
+function sysStats(end) {
+  const stats = computeStats(), by = stats.by;
+  const best = lid => (by[lid] || []).filter(s => s.d <= end).reduce((m, s) => Math.max(m, s.e / bwOn(s.d)), 0);
+  let sets = 0, reps = 0, vol = 0, done = 0, sched = 0;
+  const ds = Object.keys(S.logs).filter(d => d <= end).sort();
+  ds.forEach(d => {
+    const log = S.logs[d], sess = SESSIONS[log.w]; if (!sess) return;
+    sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => {
+      if (!s || !s.done) return; sets++;
+      const r = num(s.r) || 0; reps += ex.kind === 't' ? Math.round(r / 3) : r;
+      if (ex.kind === 'wr') vol += (num(s.w) || 0) * r;
+    }));
+  });
+  if (ds.length) {
+    const from = [ds[0], addDays(end, -55)].sort()[1];
+    for (let d = from; d <= end; d = addDays(d, 1)) {
+      const sc = sessionFor(d), l = S.logs[d];
+      if (d === today() && !(l && l.done)) continue;   // today isn't missed yet
+      if (sc) sched++;
+      if (l && l.done) done++;
+    }
+  }
+  const cap2 = v => Math.min(2, v);
+  return {
+    STR: 1 + Math.round(30 * (best('bench') + best('squat') + best('rdl')) / 3),
+    AGI: 1 + Math.round(30 * (cap2(best('hipthrust') / 1.5) + cap2(best('goblet') / 0.5) + cap2(best('lunge') / 0.35)) / 3),
+    VIT: 1 + Math.floor(sets / 25),
+    SEN: 1 + Math.round(30 * (sched ? Math.min(1, done / sched) : 0)),
+    END: 1 + Math.floor(reps / 250),
+    _sets: sets, _reps: reps, _vol: vol
+  };
+}
+const SYS_STAT_INFO = {
+  STR: 'Bench, squat, RDL best e1RM ÷ bodyweight',
+  AGI: 'Hip thrust, goblet squat, lunge strength',
+  VIT: 'Total sets completed (1 per 25)',
+  SEN: 'Sessions done vs scheduled, last 8 weeks',
+  END: 'Total reps logged (1 per 250)'
+};
+
+function sysTitle(x) {
+  const sessions = Object.values(S.logs).filter(l => l.done).length;
+  if (sysRankIdx(x.rank) >= 2) return `${x.rank}-Rank Forward`;
+  if (x.run >= 8) return "The One Who Doesn't Skip";
+  if (sessions >= 1) return 'Rookie Hunter';
+  return 'Newly Awakened';
+}
+
+/* ---------- UI helpers ---------- */
+const sysLogo = () => `<img src="icons/icon-192.png" alt="" width="20" height="20">`;
+const sysHead = r => `<div class="sys-head"><span class="l">${sysLogo()}SYSTEM</span><span class="r">${r}</span></div>`;
+function sysGoal(label, cur, max, unit, o = {}) {
+  const p = Math.max(0, Math.min(1, max ? cur / max : 0)), ok = o.ok != null ? o.ok : cur >= max, bad = !!o.bad;
+  return `<div class="goal ${ok ? 'ok' : ''} ${bad ? 'bad' : ''}"><div class="t"><span>${bad ? '[!]' : ok ? '[✓]' : '[ ]'} ${label}</span><b>${sysFmt(cur)}<i> / ${sysFmt(max)}${unit ? ' ' + unit : ''}</i></b></div><div class="bar"><u style="width:${(p * 100).toFixed(1)}%"></u></div>${o.note ? `<small>${o.note}</small>` : ''}</div>`;
+}
+
+function sysQuest(x) {
+  const T = today(), sid = sessionFor(T), PG = proteinGoal(), cap = sysCap();
+  const P = proteinOf(T), K = kcalOf(T), over = K > cap;
+  const pItem = sysGoal('PROTEIN', P, PG, 'g', { note: `Hit the goal: +${SYS.PROTEIN} XP. No penalty for going over.` });
+  const kItem = sysGoal('CALORIES (cap)', K, cap, 'kcal', { ok: !over && K > 0 ? true : false, bad: over, note: over ? `Over the cap: −${SYS.KCAL_PEN} XP today.` : `Goal ${sysFmt(kcalGoal())} + 10% = ${sysFmt(cap)}. Over it costs ${SYS.KCAL_PEN} XP.` });
+  if (isGame(T)) {
+    return `<section class="sys" aria-label="Emergency quest">${sysHead('[EMERGENCY QUEST]')}
+      <h2 class="qt">WIN THE GAME</h2><p class="sub warn">Game day · no lifting today</p>
+      ${pItem}${kItem}
+      <div class="notice"><b>[ NOTICE ]</b>Today's lift is skipped for the game. Your streak is protected.</div></section>`;
+  }
+  if (!sid) {
+    return `<section class="sys" aria-label="Recovery">${sysHead('[QUEST INFO]')}
+      <h2 class="qt">RECOVERY DAY</h2><p class="sub">Rest is part of the weapon</p>
+      <div class="notice"><b>[ NOTICE ]</b>No lifting quest today. No penalty for resting, and your streak is safe. Muscles grow while you recover.</div>
+      <p class="src">Protein bonus and the daily calorie cap still count today.</p>
+      ${pItem}${kItem}</section>`;
+  }
+  const sess = SESSIONS[sid], log = S.logs[T] || { sets: {} };
+  const tot = sess.ex.reduce((a, e) => a + e.sets.length, 0);
+  const done = sess.ex.reduce((a, e) => a + (log.sets[e.id] || []).filter(s => s && s.done).length, 0);
+  const cleared = log.done;
+  const mult = 1 + Math.min(SYS.STREAK_CAP - 1, SYS.STREAK_STEP * x.run);
+  return `<section class="sys" aria-label="Daily quest">${sysHead(cleared ? '[QUEST CLEARED]' : '[QUEST INFO]')}
+    <h2 class="qt">DAILY QUEST</h2><p class="sub">Preparations to become strong</p>
+    ${sysGoal(`${sess.name.toUpperCase()} SESSION`, done, tot, 'sets', { ok: cleared, note: sess.ex.map(e => e.name.replace(' or Assisted Pull-up', '')).join(', ') })}
+    ${pItem}${kItem}
+    <div class="caution"><b>[ CAUTION ]</b>Calories over ${sysFmt(cap)}: −${SYS.KCAL_PEN} XP. Skipping the lift resets your streak. Your level can never drop.</div>
+    <div class="reward"><b>[ REWARD ]</b><em>${SYS.SET} XP</em> per set (+${SYS.MAIN} main lift) · <em>+${SYS.DONE}</em> finish · <em>+${SYS.PR}</em> per PR · streak <em>×${mult.toFixed(2)}</em></div>
+    ${cleared ? '' : `<div class="foot"><button class="p" data-go="train">GO TRAIN</button></div>`}</section>`;
+}
+
+function viewSystem() {
+  const T = today(), x = sysXP(), now = sysStats(T), past = sysStats(addDays(T, -14));
+  const lvS = sysCum(x.lv), lvE = sysCum(x.lv + 1), pct = (x.total - lvS) / (lvE - lvS);
+  const ri = sysRankIdx(x.rank), nextR = SYS.RANKS[ri + 1];
+  const recentPens = x.pens.filter(p => diff(T, p.d) < 7).reverse();
+  const bw = bwOn(T);
+  const stats = computeStats();
+  const bestE = lid => (stats.by[lid] || []).reduce((m, s) => Math.max(m, s.e), 0);
+  const ms = [['bench', 'Bench', 1.0], ['squat', 'Squat', 1.5], ['rdl', 'RDL', 1.5]];
+  return `<h1 class="pg">SYSTEM</h1>
+  <section class="sys" aria-label="Status">${sysHead('[STATUS]')}
+    <div class="who"><div class="portrait"><img src="icons/icon-192.png" alt=""></div>
+      <div class="kv"><span>NAME</span><b>AIDAN</b><span>JOB</span><b>FORWARD</b><span>LEVEL</span><b class="lv">${x.lv}</b><span>RANK</span><b class="rk">${x.rank}</b></div></div>
+    <div class="title"><span>TITLE</span><b>${esc(sysTitle(x))}</b></div>
+    <div class="meter"><span>XP</span><div class="bar"><u style="width:${(pct * 100).toFixed(1)}%"></u></div><b>${Math.floor(pct * 100)}%</b></div>
+    <p class="src">${sysFmt(x.total - lvS)} / ${sysFmt(lvE - lvS)} XP to LV ${x.lv + 1} · ${sysFmt(x.total)} total XP · streak ${x.run} (×${(1 + Math.min(SYS.STREAK_CAP - 1, SYS.STREAK_STEP * x.run)).toFixed(2)})</p>
+    ${recentPens.length ? `<div class="caution small"><b>[ PENALTY LOG · 7 DAYS ]</b>${recentPens.map(p => `${fmtL(p.d)}: ${sysFmt(p.kcal)} kcal &gt; ${sysFmt(p.cap)} · −${p.xp} XP`).join('<br>')}</div>` : ''}
+  </section>
+  <section class="sys" aria-label="Stats">${sysHead('[STATS]')}
+    <div class="stats">${['STR', 'AGI', 'VIT', 'SEN', 'END'].map(k => { const d = now[k] - past[k]; return `<div class="stat"><div><span>${k}</span><small>${SYS_STAT_INFO[k]}</small></div><b>${now[k]}${d > 0 ? `<i>▲${d}</i>` : ''}</b></div>`; }).join('')}</div>
+    <p class="src">Derived from your lifting log only. ▲ = gain in the last 14 days. ${sysFmt(now._sets)} sets · ${sysFmt(now._reps)} reps · ${sysFmt(now._vol)} lb lifted.</p>
+  </section>
+  ${sysQuest(x)}
+  <section class="sys" aria-label="Rank">${sysHead('[HUNTER RANK]')}
+    <div class="rankhero"><div class="badge"><b>${x.rank}</b></div>
+      <div class="kv"><span>RANK</span><b>${x.rank}</b><span>LEVEL</span><b>${x.lv}</b><span>NEXT</span><b class="nx">${nextR ? `${nextR[0]} at LV ${nextR[1]}` : 'MAX'}</b></div></div>
+    <div class="ladder">${SYS.RANKS.map(([r, m], i) => `<div class="${i < ri ? 'done' : i === ri ? 'cur' : i === ri + 1 ? 'nx' : ''}">${r}<small>LV ${m}</small></div>`).join('')}</div>
+    ${nextR ? sysGoal(`XP TO RANK ${nextR[0]}`, x.total, sysCum(nextR[1]), 'XP', { note: `${sysFmt(Math.max(0, sysCum(nextR[1]) - x.total))} XP to go. Rank comes from XP: log lifts, finish sessions.` }) : ''}
+    <h4>[ MILESTONES · FLAVOR ONLY ]</h4>
+    ${ms.map(([lid, n, m]) => sysGoal(`${n} ${m.toFixed(1)}×BW`, Math.round(bestE(lid)), Math.round(m * bw), 'lb e1RM')).join('')}
+    <p class="src">Milestones never block rank. e1RM = weight × (1 + reps/30).</p>
+  </section>
+  <details class="sys rules"><summary>${sysHead('[XP RULES] ▾')}</summary>
+    <div class="rows">
+      <div class="row"><span>Each completed set</span><b>+${SYS.SET}</b></div>
+      <div class="row"><span>Main lift set (bench, squat)</span><b>+${SYS.MAIN}</b></div>
+      <div class="row"><span>New e1RM PR (per lift)</span><b>+${SYS.PR}</b></div>
+      <div class="row"><span>Session finished</span><b>+${SYS.DONE}</b></div>
+      <div class="row"><span>Streak: +2% per session in a row</span><b>cap ×${SYS.STREAK_CAP.toFixed(2)}</b></div>
+      <div class="row"><span>Protein goal hit (day)</span><b>+${SYS.PROTEIN}</b></div>
+      <div class="row"><span>Over protein goal</span><b>no penalty</b></div>
+      <div class="row bad"><span>Calories &gt; goal + 10% (day)</span><b>−${SYS.KCAL_PEN}</b></div>
+      <div class="row"><span>Level / rank can drop?</span><b>never</b></div>
+      <div class="row"><span>XP to reach LV n</span><b>${SYS.K} × (n−1)^${SYS.EXP}</b></div>
+      <div class="row"><span>Ranks</span><b>E1 · D5 · C10 · B20 · A35 · S50</b></div>
+    </div>
+    <p class="src">Streak multiplier applies to lifting XP only. Missing a scheduled lift resets the streak; rest and game days don't. XP is recalculated from your log every time.</p>
+  </details>`;
+}
+
+/* ---------- popups ---------- */
+function sysPopup(html, cls) {
+  const old = $('.sys-scrim'); if (old) old.remove();
+  const d = document.createElement('div'); d.className = 'sys-scrim ' + (cls || '');
+  d.innerHTML = `<div class="sys" role="dialog" aria-modal="true" aria-label="System notification">${html}</div>`;
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-sys-close]')) d.remove(); });
+  document.body.appendChild(d);
+  const b = $('[data-sys-close]', d); if (b) b.focus();
+}
+function sysInit(force) {
+  if (!S) return;
+  if (!S.sys || force) {
+    const x = sysXP(), T = today();
+    S.sys = { lv: x.lv, rank: x.rank, pen: {} };
+    if (kcalOf(T) > sysCap()) S.sys.pen[T] = 1;
+    save();
+  }
+  S.sys.pen = S.sys.pen || {};
+}
+/* Call after a session is finished. */
+function sysAfterFinish() {
+  sysInit();
+  const T = today(), d = UI.view || T, x = sysXP(), seenLv = S.sys.lv || 1, seenRank = S.sys.rank || 'E';
+  if (x.lv <= seenLv && sysRankIdx(x.rank) <= sysRankIdx(seenRank)) return false;
+  const day = x.days[d] || {}, before = sysStats(addDays(d, -1)), after = sysStats(d);
+  const gains = ['STR', 'AGI', 'VIT', 'SEN', 'END'].map(k => [k, after[k] - before[k]]).filter(g => g[1] > 0);
+  const rankUp = sysRankIdx(x.rank) > sysRankIdx(seenRank);
+  S.sys.lv = x.lv; S.sys.rank = x.rank; save();
+  sysPopup(`${sysHead('[NOTIFICATION]')}
+    <p class="sub" style="margin:4px 0 0">QUEST CLEARED${S.logs[d] ? ' · ' + SESSIONS[S.logs[d].w].name.toUpperCase() : ''}</p>
+    <div class="big">${rankUp ? 'RANK UP!' : 'LEVEL UP!'}</div>
+    <div class="lvl">LV<em>${seenLv}</em>→ LV<em>${x.lv}</em></div>
+    ${rankUp ? `<div class="lvl">RANK<em>${seenRank}</em>→<em>${x.rank}</em></div>` : ''}
+    <h4>[ XP EARNED · THIS SESSION ]</h4>
+    <div class="rows">
+      <div class="row"><span>${day.sets || 0} sets × ${SYS.SET}</span><b>+${(day.sets || 0) * SYS.SET}</b></div>
+      ${day.main ? `<div class="row"><span>Main lift sets (${day.main} × ${SYS.MAIN})</span><b>+${day.main * SYS.MAIN}</b></div>` : ''}
+      ${day.prs ? `<div class="row"><span>PR bonus (${day.prs} × ${SYS.PR})</span><b class="g">+${day.prs * SYS.PR}</b></div>` : ''}
+      ${day.done ? `<div class="row"><span>Session finished</span><b>+${SYS.DONE}</b></div>` : ''}
+      <div class="row"><span>Streak multiplier (${day.run || 0} in a row)</span><b>×${(day.mult || 1).toFixed(2)}</b></div>
+      ${day.protein ? `<div class="row"><span>Protein goal hit</span><b>+${day.protein}</b></div>` : ''}
+      ${day.pen ? `<div class="row bad"><span>Calorie cap penalty</span><b>−${day.pen}</b></div>` : ''}
+      <div class="row tot"><span>TODAY</span><b>+${sysFmt(day.net || 0)} XP</b></div>
+    </div>
+    ${gains.length ? `<h4>[ STATS ]</h4><div class="rows">${gains.map(([k, v]) => `<div class="row"><span>${k}</span><b class="g">+${v}</b></div>`).join('')}</div>` : ''}
+    <div class="foot"><button class="p" data-sys-close>CONFIRM</button></div>`, 'deep');
+  return true;
+}
+/* Call after food is added. Shows the calorie penalty once per day. */
+function sysCheckCalories() {
+  sysInit();
+  const T = today(), K = kcalOf(T), cap = sysCap();
+  if (K <= cap || S.sys.pen[T]) return false;
+  S.sys.pen[T] = 1; save();
+  const x = sysXP(), day = x.days[T] || {};
+  sysPopup(`${sysHead('[WARNING]')}
+    <h2 class="qt red">PENALTY</h2><p class="sub warn">Calorie cap exceeded</p>
+    ${sysGoal('CALORIES TODAY', K, cap, 'kcal', { bad: true, note: `Goal ${sysFmt(kcalGoal())} + 10% = ${sysFmt(cap)} cap` })}
+    <div class="caution"><b>[ PENALTY ]</b>−${day.pen || 0} XP${(day.pen || 0) < SYS.KCAL_PEN ? ` (capped: XP can't go below the start of LV ${x.lv})` : ''}. Your level stays LV ${x.lv}.</div>
+    <p class="src">Protein over goal is never penalized. Remove the entry if it was logged by mistake and the penalty goes away.</p>
+    <div class="foot"><button class="p" data-sys-close>UNDERSTOOD</button></div>`);
+  return true;
+}

@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v6';
+const APP_VERSION = 'v10';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -301,7 +301,7 @@ function render() {
   CH_reset();
   $$('.tabs button').forEach(b => { if (b.dataset.tab === UI.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   const sy = window.scrollY;
-  main.innerHTML = { train: viewTrain, progress: viewProgress, body: viewBody, schedule: viewSchedule }[UI.tab]();
+  main.innerHTML = { train: viewTrain, progress: viewProgress, body: viewBody, schedule: viewSchedule, system: viewSystem }[UI.tab]();
   const st = streakInfo();
   $('#streakChip').innerHTML = `${svgIcon.bolt}<b>${st.cur}</b><span>session streak</span>`;
   $('#streakChip').setAttribute('aria-label', `Current streak: ${st.cur} sessions`);
@@ -645,6 +645,7 @@ function addScanResult() {
   (S.protein[T] = S.protein[T] || []).push({ g: t.protein, kcal: t.kcal, l: sc.product.name, src: 'scan', barcode: sc.product.barcode });
   save(); closeScanner(); render();
   toast(`Added ${t.protein} g · ${t.kcal} kcal`, 'good');
+  setTimeout(sysCheckCalories, 0);
 }
 async function startLiveScan() {
   if (UI.scan && UI.scan.forceMock) return Promise.reject(new Error('mock'));
@@ -754,11 +755,11 @@ main.addEventListener('click', e => {
   if (t.matches('[data-finish]')) {
     const log = S.logs[UI.view]; const n = log ? volumeOf(log).sets : 0;
     if (!n) return toast('Log at least one set first.');
-    log.done = true; log.t = new Date().toISOString(); save(); render(); window.scrollTo(0, 0); return toast(`Session complete. Streak ${streakInfo().cur}.`, 'good');
+    log.done = true; log.t = new Date().toISOString(); save(); render(); window.scrollTo(0, 0); toast(`Session complete. Streak ${streakInfo().cur}.`, 'good'); sysAfterFinish(); return;
   }
   if (t.matches('[data-reopen]')) { S.logs[UI.view].done = false; save(); return render(); }
   if (t.dataset.lift) { UI.lift = t.dataset.lift; return render(); }
-  if (t.dataset.naddG) { const g = +t.dataset.naddG, kcal = +t.dataset.naddK || 0; (S.protein[T] = S.protein[T] || []).push({ g, kcal, l: t.dataset.l || 'Quick add', src: 'quick' }); save(); render(); return toast(`+${g} g · +${kcal} kcal`, proteinOf(T) >= proteinGoal() && kcalOf(T) >= kcalGoal() ? 'good' : ''); }
+  if (t.dataset.naddG) { const g = +t.dataset.naddG, kcal = +t.dataset.naddK || 0; (S.protein[T] = S.protein[T] || []).push({ g, kcal, l: t.dataset.l || 'Quick add', src: 'quick' }); save(); render(); setTimeout(sysCheckCalories, 0); return toast(`+${g} g · +${kcal} kcal`, proteinOf(T) >= proteinGoal() && kcalOf(T) >= kcalGoal() ? 'good' : ''); }
   if (t.matches('[data-scan]')) { openScanner({ mock: true }); return; }
   if (t.matches('[data-scan-close]')) { closeScanner(); return; }
   if (t.matches('[data-scan-lookup]')) { const v = ($('#bcIn') && $('#bcIn').value || '').replace(/\s+/g, ''); if (!v) return toast('Enter a barcode first.'); return lookupBarcode(v); }
@@ -791,7 +792,7 @@ main.addEventListener('submit', e => {
   if (f === 'nutrition') {
     const g = Math.round(num($('#pIn').value) || 0), kcal = Math.round(num($('#kIn').value) || 0), l = ($('#lIn').value || 'Custom').trim();
     if ((g < 0 || g > 200) || (kcal < 0 || kcal > 5000) || (!g && !kcal)) return toast('Enter protein (0–200 g) and/or calories (0–5000).');
-    (S.protein[T] = S.protein[T] || []).push({ g, kcal, l, src: 'custom' }); save(); render(); return toast(`+${g} g · +${kcal} kcal`);
+    (S.protein[T] = S.protein[T] || []).push({ g, kcal, l, src: 'custom' }); save(); render(); setTimeout(sysCheckCalories, 0); return toast(`+${g} g · +${kcal} kcal`);
   }
   if (f === 'game') {
     const v = inp.value; if (!v) return toast('Pick a game date first.');
@@ -863,8 +864,8 @@ function confirmBtn(id, label, fn) {
     UI.confirm = id; b.textContent = 'Tap again to confirm'; setTimeout(() => { if (UI.confirm === id) { UI.confirm = null; b.textContent = label; } }, 4000);
   });
 }
-confirmBtn('#resetDemo', 'Load sample data', () => { S = seed(); save(); UI.view = today(); UI.lift = 'bench'; UI.tab = 'train'; render(); toast('Sample data loaded.', 'good'); });
-confirmBtn('#clearAll', 'Start fresh (empty log)', () => { S = { v: 1, logs: {}, bw: [{ d: today(), lb: START_BW }], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal() }; save(); UI.view = today(); render(); toast('Fresh start. Weigh-in set to 188 lb.'); });
+confirmBtn('#resetDemo', 'Load sample data', () => { S = seed(); sysInit(true); save(); UI.view = today(); UI.lift = 'bench'; UI.tab = 'train'; render(); toast('Sample data loaded.', 'good'); });
+confirmBtn('#clearAll', 'Start fresh (empty log)', () => { S = { v: 1, logs: {}, bw: [{ d: today(), lb: START_BW }], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal() }; sysInit(true); save(); UI.view = today(); render(); toast('Fresh start. Weigh-in set to 188 lb.'); });
 
 
 $('#scanRoot').addEventListener('click', e => {
@@ -877,7 +878,7 @@ $('#scanRoot').addEventListener('click', e => {
 $('#saveGoals').addEventListener('click', () => saveGoals());
 $('#closeSettings').addEventListener('click', () => requestCloseSettings());
 
-load(); render();
+load(); sysInit(); render();
 renderScan();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
