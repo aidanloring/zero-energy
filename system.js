@@ -18,7 +18,7 @@ const sysFmt = n => Math.round(n).toLocaleString('en-US');
 /* Per-day lifting XP inputs */
 function sysDayLift(d, prsByDay) {
   const log = S.logs[d]; if (!log) return null;
-  const sess = SESSIONS[log.w]; if (!sess) return null;
+  const sess = sessOf(log); if (!sess) return null;
   let sets = 0, main = 0;
   sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => { if (s && s.done) { sets++; if (ex.main) main++; } }));
   if (!sets) return null;
@@ -64,11 +64,13 @@ function sysXP(upTo) {
 /* Attribute stats: weightlifting data only. */
 function sysStats(end) {
   const stats = computeStats(), by = stats.by;
-  const best = lid => (by[lid] || []).filter(s => s.d <= end).reduce((m, s) => Math.max(m, s.e / bwOn(s.d)), 0);
+  const bestOne = lid => (by[lid] || []).filter(s => s.d <= end).reduce((m, s) => Math.max(m, s.e / bwOn(s.d)), 0);
+  /* a stat counts the best of every same-pattern lift across blocks (scaled), so block B/C lifts feed the same stat */
+  const best = g => Object.entries(STAT_GROUPS[g] || { [g]: 1 }).reduce((m, [lid, k]) => Math.max(m, bestOne(lid) * k), 0);
   let sets = 0, reps = 0, vol = 0, done = 0, sched = 0;
   const ds = Object.keys(S.logs).filter(d => d <= end).sort();
   ds.forEach(d => {
-    const log = S.logs[d], sess = SESSIONS[log.w]; if (!sess) return;
+    const log = S.logs[d], sess = sessOf(log); if (!sess) return;
     sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => {
       if (!s || !s.done) return; sets++;
       const r = num(s.r) || 0; reps += ex.kind === 't' ? Math.round(r / 3) : r;
@@ -95,8 +97,8 @@ function sysStats(end) {
   };
 }
 const SYS_STAT_INFO = {
-  STR: 'Bench, squat, RDL best e1RM ÷ bodyweight',
-  AGI: 'Hip thrust, goblet squat, lunge strength',
+  STR: 'Bench, squat, RDL (and block equivalents) best e1RM ÷ bodyweight',
+  AGI: 'Hip thrust, goblet squat, lunge (and block equivalents)',
   VIT: 'Total sets completed (1 per 25)',
   SEN: 'Sessions done vs scheduled, last 8 weeks',
   END: 'Total reps logged (1 per 250)'
@@ -136,14 +138,14 @@ function sysQuest(x) {
       <p class="src">Protein bonus and the daily calorie cap still count today.</p>
       ${pItem}${kItem}</section>`;
   }
-  const sess = SESSIONS[sid], log = S.logs[T] || { sets: {} };
+  const sess = sessOn(T, sid), log = S.logs[T] || { sets: {} };
   const tot = sess.ex.reduce((a, e) => a + e.sets.length, 0);
   const done = sess.ex.reduce((a, e) => a + (log.sets[e.id] || []).filter(s => s && s.done).length, 0);
   const cleared = log.done;
   const mult = 1 + Math.min(SYS.STREAK_CAP - 1, SYS.STREAK_STEP * x.run);
   return `<section class="sys" aria-label="Daily quest">${sysHead(cleared ? '[QUEST CLEARED]' : '[QUEST INFO]')}
     <h2 class="qt">DAILY QUEST</h2><p class="sub">Preparations to become strong</p>
-    ${sysGoal(`${sess.name.toUpperCase()} SESSION`, done, tot, 'sets', { ok: cleared, note: sess.ex.map(e => e.name.replace(' or Assisted Pull-up', '')).join(', ') })}
+    ${sysGoal(`${sess.name.toUpperCase()} · BLOCK ${sess.blk}`, done, tot, 'sets', { ok: cleared, note: sess.ex.map(e => e.name.replace(' or Assisted Pull-up', '')).join(', ') })}
     ${pItem}${kItem}
     <div class="caution"><b>[ CAUTION ]</b>Calories over ${sysFmt(cap)}: −${SYS.KCAL_PEN} XP. Skipping the lift resets your streak. Your level can never drop.</div>
     <div class="reward"><b>[ REWARD ]</b><em>${SYS.SET} XP</em> per set (+${SYS.MAIN} main lift) · <em>+${SYS.DONE}</em> finish · <em>+${SYS.PR}</em> per PR · streak <em>×${mult.toFixed(2)}</em></div>
@@ -157,7 +159,7 @@ function viewSystem() {
   const recentPens = x.pens.filter(p => diff(T, p.d) < 7).reverse();
   const bw = bwOn(T);
   const stats = computeStats();
-  const bestE = lid => (stats.by[lid] || []).reduce((m, s) => Math.max(m, s.e), 0);
+  const bestE = g => Object.entries(STAT_GROUPS[g] || { [g]: 1 }).reduce((m, [lid, k]) => Math.max(m, (stats.by[lid] || []).reduce((a, s) => Math.max(a, s.e), 0) * k), 0);
   const ms = [['bench', 'Bench', 1.0], ['squat', 'Squat', 1.5], ['rdl', 'RDL', 1.5]];
   return `<h1 class="pg">SYSTEM</h1>
   <section class="sys" aria-label="Status">${sysHead('[STATUS]')}
