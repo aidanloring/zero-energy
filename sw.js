@@ -1,4 +1,4 @@
-const CACHE = 'zero-energy-v8';
+const CACHE = 'zero-energy-v9';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json',
   './fonts/BebasNeue-Regular.ttf', './icons/icon-192.png', './icons/icon-512.png',
   './icons/apple-touch-icon.png', './icons/favicon-32.png', './vendor/html5-qrcode.min.js', './art/core-power-26.jpg'];

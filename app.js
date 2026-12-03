@@ -162,6 +162,7 @@ function seed() {
 /* ---------- schedule + games ---------- */
 const hasMove = k => S.moves.find(m => m.to === k);
 function schedFor(k) {
+  if (S.games.includes(k)) return null; /* game day: no scheduled lift */
   if (S.moves.some(m => m.from === k)) return null;
   const m = hasMove(k); if (m) return m.w;
   return BASE[dow(k)] || null;
