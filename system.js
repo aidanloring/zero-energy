@@ -6,7 +6,7 @@ const SYS = {
   SET: 10, MAIN: 5, PR: 75, DONE: 50, PROTEIN: 40,
   STREAK_STEP: 0.02, STREAK_CAP: 1.5,
   KCAL_OVER: 1.10, KCAL_PEN: 50,
-  RANKS: [['E', 1], ['D', 5], ['C', 10], ['B', 20], ['A', 35], ['S', 50]]
+  RANKS: [['E', 1], ['D', 5], ['C', 10], ['B', 20], ['A', 35], ['S', 100]]
 };
 const sysCum = n => Math.round(SYS.K * Math.pow(Math.max(0, n - 1), SYS.EXP));
 const sysLevelOf = x => { let n = 1; while (n < 99 && sysCum(n + 1) <= x) n++; return n; };
@@ -194,7 +194,7 @@ function viewSystem() {
       <div class="row bad"><span>Calories &gt; goal + 10% (day)</span><b>−${SYS.KCAL_PEN}</b></div>
       <div class="row"><span>Level / rank can drop?</span><b>never</b></div>
       <div class="row"><span>XP to reach LV n</span><b>${SYS.K} × (n−1)^${SYS.EXP}</b></div>
-      <div class="row"><span>Ranks</span><b>E1 · D5 · C10 · B20 · A35 · S50</b></div>
+      <div class="row"><span>Ranks</span><b>E1 · D5 · C10 · B20 · A35 · S100</b></div>
     </div>
     <p class="src">Streak multiplier applies to lifting XP only. Missing a scheduled lift resets the streak; rest and game days don't. XP is recalculated from your log every time.</p>
   </details>`;
