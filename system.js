@@ -8,20 +8,22 @@ const SYS = {
   KCAL_OVER: 1.10, KCAL_PEN: 50,
   RANKS: [['E', 1], ['D', 20], ['C', 40], ['B', 60], ['A', 80], ['S', 100]]
 };
-/* ---------- CLASSES (v16) ----------
+/* ---------- CLASSES (v17 icons) ----------
    Evolution: base name, C rank (Lv40), S rank (Lv100). Bonus is added to lifting XP BEFORE the streak multiplier. */
 const SYS_LEG_IDS = ['squat', 'rdl', 'legpress', 'legcurl', 'calf', 'goblet', 'lunge', 'hipthrust', 'legext', 'frontsq', 'trapbar', 'bulg', 'slegcurl', 'scalf', 'revlunge', 'glutebr', 'slrdl', 'stepup', 'lyleg', 'stcalf', 'latlunge'];
 let _big3; const sysBig3 = () => _big3 || (_big3 = [...new Set(['bench', 'squat', 'rdl'].flatMap(g => Object.keys(STAT_GROUPS[g])))]);   /* bench / squat / deadlift-hinge patterns, all blocks */
 const SYS_CLASSES = [
-  { id: 'sk', evo: ['Sorcerer Killer', 'Heavenly Restriction', 'Toji'], build: 'Athlete (Toji look)', stat: 'AGI', bonus: '+15% XP on leg lifts, lunges, hip thrusts' },
-  { id: 'gr', evo: ['Grappler', "Ogre's Blood", 'Yujiro'], build: 'Powerlifter', stat: 'STR', bonus: '+15% XP on bench, squat, deadlift sets' },
-  { id: 'sy', evo: ['Saiyan', 'Super Saiyan', 'Broly'], build: 'Bodybuilder', stat: 'VIT', bonus: '+15% XP per set' },
-  { id: 'cm', evo: ['Corps Member', 'Hashira', 'Sun Breather'], build: 'Shredded', stat: 'END', bonus: '+15% XP on accessory sets, calorie penalty −35' },
-  { id: 'hu', evo: ['Hunter', 'Shadow Monarch', 'Sung Jin-Woo'], build: 'Hybrid', stat: 'ALL', bonus: '+5% all lifting XP, +1 streak count' }
+  { id: 'sk', evo: ['Sorcerer Killer', 'Heavenly Restriction', 'Toji'], eids: ['sorcerer-killer', 'heavenly-restriction', 'toji'], build: 'Athlete (Toji look)', stat: 'AGI', bonus: '+15% XP on leg lifts, lunges, hip thrusts' },
+  { id: 'gr', evo: ['Grappler', "Ogre's Blood", 'Yujiro'], eids: ['grappler', 'ogres-blood', 'yujiro'], build: 'Powerlifter', stat: 'STR', bonus: '+15% XP on bench, squat, deadlift sets' },
+  { id: 'sy', evo: ['Saiyan', 'Super Saiyan', 'Broly'], eids: ['saiyan', 'super-saiyan', 'broly'], build: 'Bodybuilder', stat: 'VIT', bonus: '+15% XP per set' },
+  { id: 'cm', evo: ['Corps Member', 'Hashira', 'Sun Breather'], eids: ['corps-member', 'hashira', 'sun-breather'], build: 'Shredded', stat: 'END', bonus: '+15% XP on accessory sets, calorie penalty −35' },
+  { id: 'hu', evo: ['Hunter', 'Shadow Monarch', 'Sung Jin-Woo'], eids: ['hunter', 'shadow-monarch', 'sung-jin-woo'], build: 'Hybrid', stat: 'ALL', bonus: '+5% all lifting XP, +1 streak count' }
 ];
 const sysClassById = id => SYS_CLASSES.find(c => c.id === id) || SYS_CLASSES[0];
 const sysEvoIdx = lv => lv >= 100 ? 2 : lv >= 40 ? 1 : 0;
 const sysEvoName = (c, lv) => c.evo[sysEvoIdx(lv)];
+const sysIconSrc = (c, lv) => (typeof SYS_ICON_DATA !== 'undefined' && SYS_ICON_DATA[c.eids[sysEvoIdx(lv)]]) || ('icons/class/' + c.eids[sysEvoIdx(lv)] + '.webp');
+const sysIconImg = (c, lv, px, extra) => `<img class="clsico${extra ? ' ' + extra : ''}" src="${sysIconSrc(c, lv)}" alt="" width="${px}" height="${px}">`;
 const sysClsState = () => {
   if (!S) return { hist: [['0000-00-00', 'sk']], last: null };
   if (!S.cls || !Array.isArray(S.cls.hist) || !S.cls.hist.length) S.cls = { hist: [['0000-00-00', 'sk']], last: null };
@@ -203,11 +205,12 @@ function viewSystem() {
   const stats = computeStats();
   const bestE = g => Object.entries(STAT_GROUPS[g] || { [g]: 1 }).reduce((m, [lid, k]) => Math.max(m, (stats.by[lid] || []).reduce((a, s) => Math.max(a, s.e), 0) * k), 0);
   const ms = [['bench', 'Bench', 1.0], ['squat', 'Squat', 1.5], ['rdl', 'RDL', 1.5]];
+  const cur = sysClassOn(T);
   return `<h1 class="pg">SYSTEM</h1>
   <section class="sys" aria-label="Status">${sysHead('[STATUS]')}
     <div class="who"><div class="portrait"><img src="icons/icon-192.png" alt=""></div>
-      <div class="kv"><span>NAME</span><b>AIDAN</b><span>CLASS</span><b><button class="clsbtn" data-sys-class aria-label="Change class">${esc(sysEvoName(sysClassOn(T), x.lv).toUpperCase())} ›</button></b><span>LEVEL</span><b class="lv">${x.lv}</b><span>RANK</span><b class="rk">${x.rank}</b></div></div>
-    <div class="title"><span>TITLE</span><b>${esc(sysTitle(x))}</b></div>
+      <div class="kv"><span>NAME</span><b>AIDAN</b><span>CLASS</span><b><button class="clsbtn" data-sys-class aria-label="Change class">${sysIconImg(cur, x.lv, 30)}${esc(sysEvoName(cur, x.lv).toUpperCase())} ›</button></b><span>LEVEL</span><b class="lv">${x.lv}</b><span>RANK</span><b class="rk">${x.rank}</b></div></div>
+    <div class="title"><span>TITLE</span>${sysIconImg(cur, x.lv, 28)}<b>${esc(sysTitle(x))}</b></div>
     <div class="meter"><span>XP</span><div class="bar"><u style="width:${(pct * 100).toFixed(1)}%"></u></div><b>${Math.floor(pct * 100)}%</b></div>
     <p class="src">${sysFmt(x.total - lvS)} / ${sysFmt(lvE - lvS)} XP to LV ${x.lv + 1} · ${sysFmt(x.total)} total XP · streak ${x.run} (×${sysMultOf(x.run, sysClassOn(T)).toFixed(2)})</p>
     ${recentPens.length ? `<div class="caution small"><b>[ PENALTY LOG · 7 DAYS ]</b>${recentPens.map(p => `${fmtL(p.d)}: ${sysFmt(p.kcal)} kcal &gt; ${sysFmt(p.cap)} · −${p.xp} XP`).join('<br>')}</div>` : ''}
@@ -279,7 +282,7 @@ function sysAfterFinish() {
     <div class="big">${rankUp ? 'RANK UP!' : 'LEVEL UP!'}</div>
     <div class="lvl">LV<em>${seenLv}</em>→ LV<em>${x.lv}</em></div>
     ${rankUp ? `<div class="lvl">RANK<em>${seenRank}</em>→<em>${x.rank}</em></div>` : ''}
-    ${sysEvoIdx(x.lv) > sysEvoIdx(seenLv) ? `<p class="sub warn">EVOLVED: ${esc(sysEvoName(sysClassOn(d), x.lv))}</p>` : ''}
+    ${sysEvoIdx(x.lv) > sysEvoIdx(seenLv) ? `<div class="evohero">${sysIconImg(sysClassOn(d), x.lv, 96, 'xl')}<p class="sub warn">EVOLVED: ${esc(sysEvoName(sysClassOn(d), x.lv))}</p></div>` : ''}
     <h4>[ XP EARNED · THIS SESSION ]</h4>
     <div class="rows">
       <div class="row"><span>${day.sets || 0} sets × ${SYS.SET}</span><b>+${(day.sets || 0) * SYS.SET}</b></div>
@@ -318,9 +321,9 @@ function sysClassPopup() {
   sysPopup(`${sysHead('[CLASS]')}
     <p class="sub">${can.ok ? 'Pick a class. You can switch once per calendar month.' : `Switch locked. Unlocks ${esc(fmt(can.until, { month: 'short', day: 'numeric' }))}.`}</p>
     <div class="clslist">${SYS_CLASSES.map(c => `<button class="clsopt ${c.id === cur.id ? 'cur' : ''}" data-cls="${c.id}" ${(!can.ok || c.id === cur.id) ? 'disabled' : ''}>
-      <b>${esc(c.evo[0].toUpperCase())}${c.id === cur.id ? ' · CURRENT' : ''}</b>
+      ${sysIconImg(c, lv, 40)}<div class="clsopt-txt"><b>${esc(c.evo[0].toUpperCase())}${c.id === cur.id ? ' · CURRENT' : ''}</b>
       <span>${esc(c.build)} · ${c.stat} · ${esc(c.bonus)}</span>
-      <small>${c.evo.map(esc).join(' › ')}</small></button>`).join('')}</div>
+      <small>${c.evo.map(esc).join(' › ')}</small></div></button>`).join('')}</div>
     <p class="src">Evolves at LV 40 (C rank) and LV 100 (S rank). Now: ${esc(sysEvoName(cur, lv))}. Past XP stays as earned; the new bonus applies from today.</p>
     <div class="foot"><button class="p" data-cls-ok disabled>SWITCH</button><button data-sys-close>CLOSE</button></div>`);
 }
