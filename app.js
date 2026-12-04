@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v15';
+const APP_VERSION = 'v16';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -815,6 +815,7 @@ main.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matche
 main.addEventListener('click', e => {
   const t = e.target.closest('button, a'); if (!t) return;
   const T = today();
+  if (t.matches('[data-sys-class]')) return sysClassPopup();
   if (t.matches('[data-go]')) { e.preventDefault(); return go(t.dataset.go); }
   if (t.dataset.view) { UI.view = t.dataset.view; UI.pickStart = false; return render(); }
   if (t.matches('[data-startpick]')) { UI.pickStart = !UI.pickStart; return render(); }
