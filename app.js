@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v17';
+const APP_VERSION = 'v18';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -54,7 +54,7 @@ const SESSIONS = {
       X('rdl', 'Romanian Deadlift', rep(3, 8, 8), { target: '3×8', prs: 1 }),
       X('legpress', 'Leg Press', rep(3, 10, 10), { target: '3×10' }),
       X('legcurl', 'Leg Curl', rep(3, 12, 12), { target: '3×12' }),
-      X('calf', 'Calf Raise', rep(3, 15, 15), { target: '3×15' }),
+      X('calf', 'Calf Raise', rep(3, 8, 8), { target: '3×8' }),
       X('plank', 'Plank', rep(3, 30, 30, '30 s'), { target: '3×30 s', kind: 't' })
     ]
   },
