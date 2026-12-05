@@ -1,8 +1,8 @@
-const CACHE = 'zero-energy-v18';
+const CACHE = 'zero-energy-v19';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './system.js', './manifest.json',
   './fonts/BebasNeue-Regular.ttf', './icons/icon-192.png', './icons/icon-512.png',
   './icons/apple-touch-icon.png', './icons/favicon-32.png', './vendor/html5-qrcode.min.js', './art/core-power-26.jpg',
-  './class-icons.js'];
+  './class-icons.js', './anim.js', './anim.css'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
