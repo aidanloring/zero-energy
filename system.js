@@ -2,7 +2,7 @@
 /* ZERO ENERGY — SYSTEM layer (v10). Loaded before app.js; only uses app.js globals at call time.
    Everything here is derived from localStorage data on each render. Only "already shown" flags are stored (S.sys). */
 const SYS = {
-  K: 200, EXP: 1.5,               // XP needed to reach level n = K * (n-1)^EXP
+  K: 200, EXP: 1.5, LV_MAX: 999, // XP needed to reach level n = K * (n-1)^EXP; cap is a safety bound, not a gameplay ceiling (S rank and final evos are at 100)
   SET: 10, MAIN: 5, PR: 75, DONE: 50, PROTEIN: 40,
   STREAK_STEP: 0.02, STREAK_CAP: 1.5,
   KCAL_OVER: 1.10, KCAL_PEN: 50,
@@ -46,7 +46,7 @@ function sysSetClass(id) {
 }
 
 const sysCum = n => Math.round(SYS.K * Math.pow(Math.max(0, n - 1), SYS.EXP));
-const sysLevelOf = x => { let n = 1; while (n < 99 && sysCum(n + 1) <= x) n++; return n; };
+const sysLevelOf = x => { let n = 1; while (n < SYS.LV_MAX && sysCum(n + 1) <= x) n++; return n; };
 const sysRankOf = lv => { let r = 'E'; SYS.RANKS.forEach(([k, m]) => { if (lv >= m) r = k; }); return r; };
 const sysRankIdx = r => SYS.RANKS.findIndex(x => x[0] === r);
 const sysCap = () => Math.round(kcalGoal() * SYS.KCAL_OVER);
