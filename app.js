@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v20';
+const APP_VERSION = 'v21';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -66,7 +66,7 @@ const SESSIONS = {
       X('incline', 'Incline DB Press', rep(3, 10, 10), { target: '3×10', wl: 'LB / DB', prs: 1 }),
       X('pullup', 'Pull-up or Assisted Pull-up', rep(3, 8, 8), { target: '3×8', variants: [{ id: 'pullup', name: 'Pull-up' }, { id: 'apullup', name: 'Assisted Pull-up' }] }),
       X('dbrow', 'DB Row', rep(3, 10, 10), { target: '3×10', wl: 'LB / DB' }),
-      X('lateral', 'Lateral Raise', rep(3, 15, 15), { target: '3×15', wl: 'LB / DB' }),
+      X('lateral', 'Cable lateral raise (1-arm)', rep(3, 15, 15), { target: '3×15 / arm', wl: 'LB / DB' }),
       X('curl', 'Incline DB curls', rep(3, 12, 12), { target: '3×12', wl: 'LB / DB' }),
       X('pushdown', 'Triceps Pushdown', rep(3, 12, 12), { target: '3×12' })
     ]
@@ -125,6 +125,11 @@ Object.keys(SESSIONS).forEach(sid => {
       return e;
     });
   });
+});
+/* B/C inherit this slot's target; keep their Saturday raise/fly at 3×15 (not per-arm). */
+['B', 'C'].forEach(b => {
+  const i = SESSIONS.upperSize.ex.findIndex(e => e.id === 'lateral');
+  if (i >= 0) BLOCKS[b].upperSize[i].target = '3×15';
 });
 /* a session = base session + the exercise list of the block it was trained in */
 const sessFor = (sid, blk) => sid ? { ...SESSIONS[sid], ex: BLOCKS[blk || 'A'][sid], blk: blk || 'A' } : null;
