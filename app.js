@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v22';
+const APP_VERSION = 'v23';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -405,7 +405,7 @@ function exCard(ex, log, date, editable, stats) {
     rows += `<div class="set ${done ? 'done' : ''} ${isPR ? 'pr' : ''} k-${ex.kind}" data-i="${i}">
       <div class="sn"><b>${i + 1}</b><small>${esc(sp.tag ? sp.tag + ' · ' : '')}${esc(sp.t)}</small></div>${wi}${ri}
       <button class="chk" aria-pressed="${done}" aria-label="${done ? 'Undo' : 'Log'} ${esc(nm)}" ${editable ? '' : 'disabled'}>${svgIcon.check}</button>
-      ${isPR ? `<span class="prtag" role="img" aria-label="New personal record">PR · e1RM ${Math.round(ev)}</span>` : ''}${typeof bxSetExtras === 'function' ? bxSetExtras(ex, s, i, editable, nm) : ''}</div>`;
+      ${isPR ? `<span class="prtag" role="img" aria-label="New personal record">PR · e1RM ${Math.round(ev)}</span>` : ''}</div>`;
   }
   const head = `<div class="sethead k-${ex.kind}"><span>SET</span>${ex.kind === 'wr' ? `<span>${ex.wl}</span>` : ''}<span>${ex.kind === 't' ? 'SEC' : 'REPS'}</span><span></span></div>`;
   const variants = ex.variants ? `<div class="seg" role="radiogroup" aria-label="Lift variation">${ex.variants.map(v => `<button role="radio" aria-checked="${v.id === lid}" data-variant="${v.id}" ${editable ? '' : 'disabled'}>${v.name}</button>`).join('')}</div>` : '';
