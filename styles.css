@@ -412,3 +412,29 @@ main > .sys:last-child{margin-bottom:0}
 .sys .clsopt.sel{border-color:#fff;background:rgba(124,58,237,.5);box-shadow:0 0 12px rgba(124,58,237,.8)}
 .sys .clsopt:disabled{opacity:.55;cursor:default}.sys .clsopt.cur:disabled{opacity:1}
 .sys .foot button:disabled{opacity:.45}
+
+/* v24 user quick adds */
+.qa-presets{align-items:center}
+.qachip{display:inline-flex;align-items:stretch;max-width:100%;min-width:0}
+.qachip .chip{max-width:calc(100% - 36px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-flex;align-items:center;gap:6px;border-top-right-radius:0;border-bottom-right-radius:0;border-right:0;-webkit-touch-callout:none;user-select:none}
+.qachip .chip b{flex:none}
+.qachip .chip .qnote{display:none}
+.qa-more{flex:none;width:36px;min-height:40px;padding:0;border:1px solid #A1A1AA;border-radius:0 99px 99px 0;background:#fff;color:#111;font-size:15px;letter-spacing:.08em;line-height:1}
+.qa-form{margin:0 0 12px;padding:12px;border:1px solid var(--line-strong);border-radius:12px;background:#FAFAFA;display:grid;gap:8px}
+.qa-form h3{font-size:16px;letter-spacing:.1em;margin:0;color:#111}
+.qa-form .btn{flex:1}
+.qa-suggest{margin:0 0 12px;padding:12px;border:1px solid #DDD6FE;border-radius:12px;background:var(--accent-soft)}
+.qa-suggest p{margin:0 0 8px;color:#111}
+.qa-suggest .row .btn{flex:1}
+.qa-menu-back{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50;border:0;padding:0}
+.qa-menu{position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 64px);z-index:51;background:#fff;border-radius:16px;padding:14px 14px 16px;display:grid;gap:8px;max-width:504px;margin:0 auto;color:#111;box-sizing:border-box;box-shadow:0 8px 28px rgba(0,0,0,.18)}
+.qa-menu h3{font-size:20px;margin:0 0 2px;letter-spacing:.06em}
+.qa-menu .btn{width:100%}
+.nlist li{min-width:0}
+.nlist .star{flex:none;width:44px;height:44px;border:0;background:none;padding:0;color:var(--mute);display:grid;place-items:center}
+.nlist .star svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.nlist .star.on{color:#7C3AED}
+.nlist .star.on svg{fill:#7C3AED;stroke:#7C3AED}
+.nlist li b{flex:none;font-size:13px;white-space:nowrap}
+.nlist li span{min-width:0;overflow-wrap:anywhere}
+.qa-empty{margin:0 0 10px}

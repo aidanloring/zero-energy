@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v23';
+const APP_VERSION = 'v24';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -158,20 +158,20 @@ const MOTTOS = ['No technique. No shortcuts. Just output.', 'Zero cursed energy.
 let S;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage full or blocked'); } };
 function emptyState() {
-  return { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL, proteinGoal: GOAL_P };
+  return { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL, proteinGoal: GOAL_P, quickAdds: [], qaDismissed: [] };
 }
 function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) return; } } catch (e) { }
+  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) { qaEnsure(); return; } } } catch (e) { }
   S = emptyState(); save();
 }
-const UI = { tab: 'train', view: null, lift: 'bench', swapSel: {}, confirm: null, pickStart: false };
+const UI = { tab: 'train', view: null, lift: 'bench', swapSel: {}, confirm: null, pickStart: false, qaForm: null, qaMenu: null, qaDel: null, qaHold: false };
 
 /* ---------- seed ---------- */
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const PROG = { dbbench: [30, 50, 5], smp: [45, 85, 5], csrow: [60, 100, 5], clat: [5, 12.5, 2.5], frontsq: [75, 125, 5], trapbar: [115, 185, 10], bulg: [15, 35, 5], slegcurl: [45, 80, 5], scalf: [60, 110, 5], inclbb: [75, 115, 5], cgpd: [65, 100, 5], tbar: [50, 90, 5], dblat: [8, 17.5, 2.5], hammer: [15, 30, 2.5], ohtri: [30, 55, 5], revlunge: [15, 35, 5], glutebr: [95, 165, 5], ngpd: [65, 105, 5], arnold: [20, 40, 5], widerow: [65, 105, 5], mlat: [20, 40, 5], slrdl: [15, 35, 5], stepup: [15, 35, 5], lyleg: [45, 80, 5], stcalf: [70, 120, 5], machpress: [70, 120, 5], sarow: [20, 40, 5], reardelt: [30, 60, 5], ezcurl: [25, 50, 5], dip: [0, 0, 5], adip: [70, 30, 5], latlunge: [15, 30, 5], bench: [95, 135, 5], latpd: [70, 110, 5], sdp: [25, 45, 5], cablerow: [70, 110, 5], lateral: [8, 17.5, 2.5], squat: [95, 155, 5], rdl: [75, 135, 5], legpress: [180, 270, 10], legcurl: [50, 90, 5], calf: [80, 140, 5], incline: [30, 50, 5], pullup: [0, 0, 5], apullup: [80, 35, 5], dbrow: [25, 50, 5], curl: [15, 30, 2.5], pushdown: [25, 50, 5], goblet: [30, 55, 5], lunge: [15, 35, 5], hipthrust: [95, 185, 5], legext: [50, 90, 5] };
 function seed() {
   const rnd = mulberry(1737), T = today(), N = 72;
-  const st = { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal() };
+  const st = { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal(), quickAdds: [], qaDismissed: [] };
   let n = 0;
   for (let ago = N; ago >= 1; ago--) {
     const k = addDays(T, -ago), sid = BASE[dow(k)];
@@ -544,14 +544,126 @@ function viewProgress() {
 const bwEntries = () => S.bw.slice().sort((a, b) => a.d < b.d ? -1 : 1);
 const proteinOf = k => (S.protein[k] || []).reduce((a, e) => a + (num(e.g) || 0), 0);
 const kcalOf = k => (S.protein[k] || []).reduce((a, e) => a + (num(e.kcal) || 0), 0);
-const PRESETS = [
-  ['Shake', 30, 170],
-  ['Chicken', 40, 220],
-  ['3 eggs', 18, 210],
-  ['Greek yogurt', 17, 100],
-  ['Tuna', 25, 120],
-  ['Rice', 5, 200]
-];
+const QA_GENERIC = new Set(['food', 'quick add', 'custom']);
+const QA_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l2.35 6.36h6.15l-4.97 3.93 1.9 6.31L12 16.9l-5.43 3.1 1.9-6.31-4.97-3.93h6.15z"/></svg>';
+function qaEnsure() {
+  if (!S) return;
+  if (!Array.isArray(S.quickAdds)) S.quickAdds = [];
+  if (!Array.isArray(S.qaDismissed)) S.qaDismissed = [];
+  S.quickAdds = S.quickAdds.filter(q => q && q.id && String(q.name || '').trim());
+  S.qaDismissed = S.qaDismissed.filter(x => typeof x === 'string');
+}
+const qaNorm = s => String(s || '').trim().toLowerCase();
+const qaIsGeneric = s => QA_GENERIC.has(qaNorm(s));
+const qaById = id => (S.quickAdds || []).find(q => q.id === id);
+const qaFindName = name => (S.quickAdds || []).find(q => qaNorm(q.name) === qaNorm(name));
+function qaSorted() {
+  qaEnsure();
+  return S.quickAdds.slice().sort((a, b) => (b.uses || 0) - (a.uses || 0) || (b.last || 0) - (a.last || 0));
+}
+function qaNewId() {
+  return 'qa' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+function qaLog(q, mult) {
+  if (!q) return;
+  const g = Math.round((num(q.g) || 0) * mult), kcal = Math.round((num(q.kcal) || 0) * mult);
+  if (!g && !kcal) return toast('Nothing to log.');
+  const T = today();
+  (S.protein[T] = S.protein[T] || []).push({ g, kcal, l: q.name, src: 'quick' });
+  q.uses = (q.uses || 0) + 1;
+  q.last = Date.now();
+  save(); render(); setTimeout(sysCheckCalories, 0);
+  return toast(`+${g} g · +${kcal} kcal`, proteinOf(T) >= proteinGoal() && kcalOf(T) >= kcalGoal() ? 'good' : '');
+}
+function qaSaveFromEntry(e) {
+  const name = String((e && e.l) || '').trim();
+  if (!name) return toast('This entry has no name to save.');
+  if (qaFindName(name)) return toast('Already in Quick add.');
+  const g = Math.round(num(e.g) || 0), kcal = Math.round(num(e.kcal) || 0);
+  if ((g < 0 || g > 200) || (kcal < 0 || kcal > 5000) || (!g && !kcal)) return toast('Enter protein (0–200 g) and/or calories (0–5000).');
+  qaEnsure();
+  S.quickAdds.push({ id: qaNewId(), name, g, kcal, note: '', uses: 0, last: Date.now() });
+  save(); render();
+  return toast(`${name} saved to Quick add.`, 'good');
+}
+function qaSuggest() {
+  qaEnsure();
+  const counts = {};
+  Object.keys(S.protein || {}).sort().forEach(day => {
+    (S.protein[day] || []).forEach(e => {
+      const key = qaNorm(e.l);
+      if (!key || qaIsGeneric(e.l)) return;
+      const rec = counts[key] || { n: 0, name: String(e.l || '').trim(), g: 0, kcal: 0, day: '' };
+      rec.n++;
+      rec.name = String(e.l || '').trim();
+      rec.g = Math.round(num(e.g) || 0);
+      rec.kcal = Math.round(num(e.kcal) || 0);
+      rec.day = day;
+      counts[key] = rec;
+    });
+  });
+  const saved = new Set(S.quickAdds.map(q => qaNorm(q.name)));
+  const dismissed = new Set(S.qaDismissed.map(qaNorm));
+  const hits = Object.keys(counts).map(k => counts[k]).filter(v => v.n >= 3 && !saved.has(qaNorm(v.name)) && !dismissed.has(qaNorm(v.name)));
+  hits.sort((a, b) => b.n - a.n || (b.day || '').localeCompare(a.day || ''));
+  return hits[0] || null;
+}
+function qaValidate(name, g, kcal) {
+  if (!name) return 'Name is required.';
+  if ((g < 0 || g > 200) || (kcal < 0 || kcal > 5000) || (!g && !kcal)) return 'Enter protein (0–200 g) and/or calories (0–5000).';
+  return '';
+}
+function qaFormHtml() {
+  if (!UI.qaForm) return '';
+  const ed = UI.qaForm !== 'new' ? qaById(UI.qaForm) : null;
+  const title = ed ? 'EDIT QUICK ADD' : 'NEW QUICK ADD';
+  return `<form class="qa-form" data-form="qa" data-qa-form="${ed ? 'edit' : 'new'}">
+    <h3>${title}</h3>
+    <label for="qaName">Name</label>
+    <input id="qaName" class="in wide" maxlength="40" placeholder="e.g. Chicken" value="${ed ? esc(ed.name) : ''}" aria-label="Quick add name">
+    <div class="row"><input id="qaG" class="in wide" inputmode="numeric" placeholder="Protein g" aria-label="Protein grams" value="${ed ? (ed.g || '') : ''}"><input id="qaK" class="in wide" inputmode="numeric" placeholder="Calories" aria-label="Calories in kilocalories" value="${ed ? (ed.kcal || '') : ''}"></div>
+    <input id="qaNote" class="in wide" maxlength="40" placeholder="Serving note (optional)" aria-label="Serving note" value="${ed && ed.note ? esc(ed.note) : ''}">
+    <div class="row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" data-qa-cancel>Cancel</button></div>
+  </form>`;
+}
+function qaSuggestHtml() {
+  const s = qaSuggest();
+  if (!s) return '';
+  return `<div class="qa-suggest" role="status" data-qa-suggest>
+    <p>Save <b>${esc(s.name)}</b> as a quick add?</p>
+    <p class="mute small">${s.g || 0} g · ${(s.kcal || 0).toLocaleString()} kcal</p>
+    <div class="row"><button class="btn" type="button" data-qa-sug-save>Save</button><button class="btn ghost" type="button" data-qa-sug-dismiss>Dismiss</button></div>
+  </div>`;
+}
+function qaMenuHtml() {
+  if (!UI.qaMenu) return '';
+  const q = qaById(UI.qaMenu);
+  if (!q) return '';
+  const del = UI.qaDel === q.id;
+  return `<button type="button" class="qa-menu-back" data-qa-close aria-label="Close menu"></button>
+    <div class="qa-menu" role="menu" aria-label="Quick add actions" data-qa-sheet>
+      <h3>${esc(q.name)}</h3>
+      <p class="mute small">${q.g || 0} g · ${(q.kcal || 0).toLocaleString()} kcal${q.note ? ' · ' + esc(q.note) : ''}</p>
+      <button type="button" class="btn ghost" data-qa-act="edit" role="menuitem">Edit</button>
+      <button type="button" class="btn ghost" data-qa-act="log2" role="menuitem">Log 2×</button>
+      <button type="button" class="btn ghost" data-qa-act="logh" role="menuitem">Log ½×</button>
+      <button type="button" class="btn ${del ? '' : 'ghost'}" data-qa-act="del" role="menuitem">${del ? 'Tap again to confirm' : 'Delete'}</button>
+      <button type="button" class="btn ghost" data-qa-close>Close</button>
+    </div>`;
+}
+function qaRowHtml() {
+  qaEnsure();
+  const list = qaSorted();
+  const chips = list.map(q => {
+    const note = q.note ? `<small class="qnote">${esc(q.note)}</small>` : '';
+    return `<div class="qachip"><button type="button" class="chip" data-qa-log="${esc(q.id)}">${esc(q.name)} <b>${q.g || 0}g · ${q.kcal || 0} kcal</b>${note}</button><button type="button" class="qa-more" data-qa-menu="${esc(q.id)}" aria-haspopup="menu" aria-label="Options for ${esc(q.name)}">···</button></div>`;
+  }).join('');
+  const empty = list.length ? '' : '<p class="mute small qa-empty">Save foods you eat often for one-tap logging.</p>';
+  return `<p class="lbl" id="qa">QUICK ADD</p>
+    <div class="presets qa-presets" role="group" aria-labelledby="qa"><button type="button" class="chip new" data-qa-new>+ New</button>${chips}</div>
+    ${empty}${qaFormHtml()}${qaSuggestHtml()}${qaMenuHtml()}`;
+}
+
 
 function metricBlock(title, value, unit, goal, goalUnit, left, leftUnit, pct, hitLabel) {
   const done = value >= goal;
@@ -595,14 +707,13 @@ function viewBody() {
       <button class="btn" data-scan type="button">Scan barcode</button>
       <p class="mute small">Scanning only works for packaged foods with barcodes. Looks up protein and calories on Open Food Facts.</p>
     </div>
-    <p class="lbl" id="qa">QUICK ADD</p>
-    <div class="presets" role="group" aria-labelledby="qa">${PRESETS.map(([l, g, k]) => `<button class="chip" data-nadd-g="${g}" data-nadd-k="${k}" data-l="${l}">${l} <b>${g}g · ${k} kcal</b></button>`).join('')}</div>
+    ${qaRowHtml()}
     <form class="inline" data-form="nutrition">
       <label>Custom entry</label>
       <div class="row"><input id="pIn" class="in wide" inputmode="numeric" placeholder="Protein g" aria-label="Protein grams"><input id="kIn" class="in wide" inputmode="numeric" placeholder="Calories" aria-label="Calories in kilocalories"></div>
       <div class="row" style="margin-top:8px"><input id="lIn" class="in wide" placeholder="Label (optional)" aria-label="Food label"><button class="btn ghost">Add</button></div>
     </form>
-    ${ents.length ? `<ul class="nlist">${ents.map((e, i) => `<li><span>${esc(e.l || 'Food')}<small>${e.src === 'scan' ? 'Scanned' : (e.src === 'custom' ? 'Custom' : 'Quick add')}</small></span><b>${e.g || 0} g · ${(e.kcal || 0).toLocaleString()} kcal</b><button class="x" data-pdel="${i}" aria-label="Remove ${esc(e.l || 'entry')}">✕</button></li>`).join('')}</ul>` : '<p class="mute small">Nothing logged today.</p>'}
+    ${ents.length ? `<ul class="nlist">${ents.map((e, i) => { const saved = !!(e.l && qaFindName(e.l)); return `<li><button type="button" class="star${saved ? ' on' : ''}" data-qa-star="${i}" aria-pressed="${saved}" aria-label="${saved ? 'Already saved as a quick add' : 'Save as a quick add'}">${QA_STAR}</button><span>${esc(e.l || 'Food')}<small>${e.src === 'scan' ? 'Scanned' : (e.src === 'custom' ? 'Custom' : 'Quick add')}</small></span><b>${e.g || 0} g · ${(e.kcal || 0).toLocaleString()} kcal</b><button class="x" data-pdel="${i}" aria-label="Remove ${esc(e.l || 'entry')}">✕</button></li>`; }).join('')}</ul>` : '<p class="mute small">Nothing logged today.</p>'}
     <h3 class="sub">PROTEIN · LAST 7 DAYS</h3>
     ${barChart(pvals, PG, `Daily protein for the last 7 days against a ${PG} gram goal.`)}
     <h3 class="sub">CALORIES · LAST 7 DAYS</h3>
@@ -819,6 +930,7 @@ main.addEventListener('input', e => {
 main.addEventListener('focusin', e => { if (e.target.matches('.set .in')) setTimeout(() => e.target.select(), 0); });
 main.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.set .in')) { e.preventDefault(); $('.chk', e.target.closest('.set')).click(); } });
 main.addEventListener('click', e => {
+  if (e.target.closest('[data-qa-close]')) { UI.qaMenu = null; UI.qaDel = null; return render(); }
   const t = e.target.closest('button, a'); if (!t) return;
   const T = today();
   if (t.matches('[data-sys-class]')) return sysClassPopup();
@@ -837,7 +949,32 @@ main.addEventListener('click', e => {
   }
   if (t.matches('[data-reopen]')) { S.logs[UI.view].done = false; save(); return render(); }
   if (t.dataset.lift) { UI.lift = t.dataset.lift; return render(); }
-  if (t.dataset.naddG) { const g = +t.dataset.naddG, kcal = +t.dataset.naddK || 0; (S.protein[T] = S.protein[T] || []).push({ g, kcal, l: t.dataset.l || 'Quick add', src: 'quick' }); save(); render(); setTimeout(sysCheckCalories, 0); return toast(`+${g} g · +${kcal} kcal`, proteinOf(T) >= proteinGoal() && kcalOf(T) >= kcalGoal() ? 'good' : ''); }
+  if (t.dataset.qaNew != null) { UI.qaForm = 'new'; UI.qaMenu = null; return render(); }
+  if (t.dataset.qaCancel != null) { UI.qaForm = null; return render(); }
+  if (t.dataset.qaLog) { if (UI.qaHold) { UI.qaHold = false; return; } return qaLog(qaById(t.dataset.qaLog), 1); }
+  if (t.dataset.qaMenu) { UI.qaMenu = t.dataset.qaMenu; UI.qaDel = null; UI.qaHold = false; return render(); }
+  if (t.dataset.qaStar != null) { const ent = (S.protein[T] || [])[+t.dataset.qaStar]; if (ent) qaSaveFromEntry(ent); return; }
+  if (t.dataset.qaSugSave != null) {
+    const s = qaSuggest(); if (!s) return render();
+    if (qaFindName(s.name)) { UI.qaForm = null; return toast('Already in Quick add.'); }
+    qaEnsure(); S.quickAdds.push({ id: qaNewId(), name: s.name, g: s.g, kcal: s.kcal, note: '', uses: 0, last: Date.now() });
+    save(); render(); return toast(`${s.name} saved to Quick add.`, 'good');
+  }
+  if (t.dataset.qaSugDismiss != null) {
+    const s = qaSuggest(); if (s) { qaEnsure(); if (!S.qaDismissed.includes(qaNorm(s.name))) S.qaDismissed.push(qaNorm(s.name)); save(); }
+    return render();
+  }
+  if (t.dataset.qaAct) {
+    const q = qaById(UI.qaMenu); if (!q) { UI.qaMenu = null; return render(); }
+    if (t.dataset.qaAct === 'edit') { UI.qaForm = q.id; UI.qaMenu = null; UI.qaDel = null; return render(); }
+    if (t.dataset.qaAct === 'log2') { UI.qaMenu = null; UI.qaDel = null; return qaLog(q, 2); }
+    if (t.dataset.qaAct === 'logh') { UI.qaMenu = null; UI.qaDel = null; return qaLog(q, 0.5); }
+    if (t.dataset.qaAct === 'del') {
+      if (UI.qaDel !== q.id) { UI.qaDel = q.id; return render(); }
+      S.quickAdds = S.quickAdds.filter(x => x.id !== q.id); UI.qaMenu = null; UI.qaDel = null; save(); render(); return toast(`${q.name} removed from Quick add.`);
+    }
+    return;
+  }
   if (t.matches('[data-scan]')) { openScanner({ mock: true }); return; }
   if (t.matches('[data-scan-close]')) { closeScanner(); return; }
   if (t.matches('[data-scan-lookup]')) { const v = ($('#bcIn') && $('#bcIn').value || '').replace(/\s+/g, ''); if (!v) return toast('Enter a barcode first.'); return lookupBarcode(v); }
@@ -853,6 +990,29 @@ main.addEventListener('click', e => {
   if (t.dataset.dismiss) { S.dismissed.push(t.dataset.dismiss); save(); render(); return toast('Keeping the original day.'); }
   if (t.dataset.gdel) { const g = t.dataset.gdel; S.games = S.games.filter(x => x !== g); S.moves = S.moves.filter(m => m.game !== g); S.dismissed = S.dismissed.filter(x => x !== g); save(); return render(); }
 });
+let qaHoldT = 0;
+const qaClearHold = () => { if (qaHoldT) { clearTimeout(qaHoldT); qaHoldT = 0; } };
+main.addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-qa-log]');
+  if (!b || e.target.closest('[data-qa-menu],[data-qa-new]')) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  UI.qaHold = false;
+  qaHoldT = setTimeout(() => { UI.qaHold = true; UI.qaMenu = b.dataset.qaLog; UI.qaDel = null; render(); }, 500);
+});
+main.addEventListener('pointerup', qaClearHold);
+main.addEventListener('pointercancel', qaClearHold);
+main.addEventListener('lostpointercapture', qaClearHold);
+main.addEventListener('contextmenu', e => {
+  const b = e.target.closest('[data-qa-log], [data-qa-menu]');
+  if (!b) return;
+  e.preventDefault();
+  qaClearHold();
+  UI.qaMenu = b.dataset.qaLog || b.dataset.qaMenu;
+  UI.qaDel = null;
+  UI.qaHold = true;
+  render();
+});
+
 document.addEventListener('submit', e => {
   if (e.target.dataset.form === 'barcode') {
     e.preventDefault();
@@ -866,6 +1026,20 @@ main.addEventListener('submit', e => {
   if (f === 'bw') {
     const v = num(inp.value); if (!v || v < 80 || v > 400) return toast('Enter a weight between 80 and 400 lb.');
     S.bw = S.bw.filter(x => x.d !== T); S.bw.push({ d: T, lb: r1(v) }); S.bw.sort((a, b) => a.d < b.d ? -1 : 1); save(); render(); return toast(`Logged ${fmtN(r1(v))} lb.`, 'good');
+  }
+  if (f === 'qa') {
+    const name = ($('#qaName').value || '').trim(), g = Math.round(num($('#qaG').value) || 0), kcal = Math.round(num($('#qaK').value) || 0), note = ($('#qaNote').value || '').trim();
+    const err = qaValidate(name, g, kcal); if (err) return toast(err);
+    qaEnsure();
+    if (UI.qaForm && UI.qaForm !== 'new') {
+      const q = qaById(UI.qaForm); if (!q) { UI.qaForm = null; return render(); }
+      const clash = qaFindName(name); if (clash && clash.id !== q.id) return toast('A quick add with that name already exists.');
+      q.name = name; q.g = g; q.kcal = kcal; q.note = note;
+    } else {
+      if (qaFindName(name)) return toast('A quick add with that name already exists.');
+      S.quickAdds.push({ id: qaNewId(), name, g, kcal, note, uses: 0, last: Date.now() });
+    }
+    UI.qaForm = null; save(); render(); return toast(`${name} saved to Quick add.`, 'good');
   }
   if (f === 'nutrition') {
     const g = Math.round(num($('#pIn').value) || 0), kcal = Math.round(num($('#kIn').value) || 0), l = ($('#lIn').value || 'Custom').trim();
@@ -943,7 +1117,7 @@ function confirmBtn(id, label, fn) {
   });
 }
 confirmBtn('#resetDemo', 'Load sample data', () => { S = seed(); sysInit(true); save(); UI.view = today(); UI.lift = 'bench'; UI.tab = 'train'; render(); toast('Sample data loaded.', 'good'); });
-confirmBtn('#clearAll', 'Start fresh (empty log)', () => { S = { v: 1, logs: {}, bw: [{ d: today(), lb: START_BW }], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal() }; sysInit(true); save(); UI.view = today(); render(); toast('Fresh start. Weigh-in set to 188 lb.'); });
+confirmBtn('#clearAll', 'Start fresh (empty log)', () => { S = { v: 1, logs: {}, bw: [{ d: today(), lb: START_BW }], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal(), quickAdds: [], qaDismissed: [] }; sysInit(true); save(); UI.view = today(); render(); toast('Fresh start. Weigh-in set to 188 lb.'); });
 
 
 $('#scanRoot').addEventListener('click', e => {
