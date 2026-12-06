@@ -16,6 +16,9 @@
 <link rel="preload" href="fonts/BebasNeue-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="anim.css">
+<link rel="stylesheet" href="xp.css">
+<link rel="stylesheet" href="photos.css">
+<script>/* photo demo modes never write storage (physique photos are IndexedDB-only; demo uses memory) */if(/[?&]demo=photo/.test(location.search)){try{Storage.prototype.setItem=function(){}}catch(e){}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -47,7 +50,7 @@
 <dialog id="settings" aria-labelledby="setTitle">
   <form method="dialog" class="sheet" id="settingsForm">
     <h2 id="setTitle">DEMO CONTROLS</h2>
-    <p class="mute">This is a demo build. Everything is stored in this browser only (localStorage). Nothing is sent anywhere.</p>
+    <p class="mute">This is a demo build. Everything is stored in this browser only (localStorage; physique photos in IndexedDB). Nothing is sent anywhere.</p>
     <button type="button" class="btn ghost" id="resetDemo">Load sample data</button>
     <p class="mute small">Loads a 10-week sample training and nutrition history so charts have something to show. Replaces your current log.</p>
     <button type="button" class="btn ghost" id="clearAll">Start fresh (empty log)</button>
@@ -62,6 +65,11 @@
       <label for="proteinGoal">Daily protein goal (g)</label>
       <input id="proteinGoal" class="in wide" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="Daily protein goal in grams" value="190">
     </div>
+    <div class="goal-field">
+      <label for="bwDefault">Default bodyweight (lb)</label>
+      <input id="bwDefault" class="in wide" inputmode="decimal" enterkeyhint="done" autocomplete="off" aria-label="Default bodyweight in pounds, used for build targets until you log a weigh-in" value="188">
+    </div>
+    <p class="mute small">Used for build targets (× bodyweight) until you log a weigh-in on the Nutrition tab.</p>
     <button type="submit" class="btn" id="saveGoals">Save goals</button>
     <h3>ADD TO HOME SCREEN</h3>
     <ol class="mute small">
@@ -78,7 +86,10 @@
 <script src="vendor/html5-qrcode.min.js" defer></script>
 <script src="class-icons.js" defer></script>
 <script src="system.js" defer></script>
+<script src="build.js" defer></script>
 <script src="app.js" defer></script>
 <script src="anim.js" defer></script>
+<script src="xpui.js" defer></script>
+<script src="photos.js" defer></script>
 </body>
 </html>
