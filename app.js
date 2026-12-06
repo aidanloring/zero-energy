@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v21';
+const APP_VERSION = 'v22';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -253,7 +253,7 @@ function applyMove(from, to, w, game) {
 }
 
 /* ---------- stats ---------- */
-const bwOn = d => { let v = START_BW; for (const e of S.bw) { if (e.d <= d) v = e.lb; else break; } return v; };
+const bwOn = d => { let v = (S && S.bwDefault > 0) ? S.bwDefault : START_BW; for (const e of S.bw) { if (e.d <= d) v = e.lb; else break; } return v; };
 const e1 = (lid, w, r, d) => {
   const ex = LIFTS[lid]; if (!ex || w == null || !r) return 0;
   const load = (ex.bwBased ? bwOn(d) : 0) + w; if (load <= 0) return 0;
@@ -405,14 +405,14 @@ function exCard(ex, log, date, editable, stats) {
     rows += `<div class="set ${done ? 'done' : ''} ${isPR ? 'pr' : ''} k-${ex.kind}" data-i="${i}">
       <div class="sn"><b>${i + 1}</b><small>${esc(sp.tag ? sp.tag + ' · ' : '')}${esc(sp.t)}</small></div>${wi}${ri}
       <button class="chk" aria-pressed="${done}" aria-label="${done ? 'Undo' : 'Log'} ${esc(nm)}" ${editable ? '' : 'disabled'}>${svgIcon.check}</button>
-      ${isPR ? `<span class="prtag" role="img" aria-label="New personal record">PR · e1RM ${Math.round(ev)}</span>` : ''}</div>`;
+      ${isPR ? `<span class="prtag" role="img" aria-label="New personal record">PR · e1RM ${Math.round(ev)}</span>` : ''}${typeof bxSetExtras === 'function' ? bxSetExtras(ex, s, i, editable, nm) : ''}</div>`;
   }
   const head = `<div class="sethead k-${ex.kind}"><span>SET</span>${ex.kind === 'wr' ? `<span>${ex.wl}</span>` : ''}<span>${ex.kind === 't' ? 'SEC' : 'REPS'}</span><span></span></div>`;
   const variants = ex.variants ? `<div class="seg" role="radiogroup" aria-label="Lift variation">${ex.variants.map(v => `<button role="radio" aria-checked="${v.id === lid}" data-variant="${v.id}" ${editable ? '' : 'disabled'}>${v.name}</button>`).join('')}</div>` : '';
   const doneN = saved.filter(s => s.done).length;
   return `<section class="ex ${doneN >= ex.sets.length ? 'complete' : ''}" data-ex="${ex.id}" aria-labelledby="h-${ex.id}">
     <header><div><h3 id="h-${ex.id}">${esc(LIFTS[lid].name === ex.name || !ex.variants ? ex.name : LIFTS[lid].name)}</h3><p class="tgt">${esc(ex.target)}</p></div><span class="cnt">${doneN}/${ex.sets.length}</span></header>
-    ${variants}<p class="last"><span>LAST</span> ${esc(lastTxt)}</p>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}
+    ${variants}<p class="last"><span>LAST</span> ${esc(lastTxt)}</p>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}${typeof bxCardExtras === 'function' ? bxCardExtras(ex, log, date, lid) : ''}
     ${head}${rows}${editable ? `<button class="addset" data-add>+ Add set</button>` : ''}</section>`;
 }
 function viewTrain() {
@@ -452,6 +452,7 @@ function viewTrain() {
       ${!editable ? `<p class="badge">Preview · opens in ${diff(v, T)} day${diff(v, T) > 1 ? 's' : ''}</p>` : ''}
       ${tomorrowGame ? `<p class="badge warn">Game ${fmtL(addDays(v, 1))}. Check the <a href="#" data-go="schedule">Schedule</a> to move this.</p>` : ''}</section>
       ${log.done ? `<section class="complete-card" aria-live="polite"><h2>SESSION COMPLETE</h2><p>${vol.sets} sets · ${Math.round(vol.v).toLocaleString()} lb · ${prsToday.length} PR${prsToday.length === 1 ? '' : 's'}. Streak: <b>${streakInfo().cur}</b>. Zero excuses logged.</p><button class="btn ghost" data-reopen>Reopen</button></section>` : ''}
+      ${typeof bxQuestCard === 'function' ? bxQuestCard(v, editable) : ''}
       ${sess.ex.map(e => exCard(e, log, v, editable, stats)).join('')}
       ${editable && !log.done ? `<button class="btn finish" data-finish ${doneSets ? '' : 'aria-disabled="true"'}>Finish session</button>` : ''}`;
   }
@@ -810,7 +811,7 @@ main.addEventListener('input', e => {
   const row = e.target.closest('.set'); if (!row) return;
   const card = row.closest('.ex'), v = UI.view, sid = sessionFor(v), log = ensureLog(v, sid), id = card.dataset.ex, i = +row.dataset.i;
   const arr = log.sets[id] = log.sets[id] || [], cur = readRow(row);
-  arr[i] = { w: cur.w == null ? '' : cur.w, r: cur.r, done: arr[i] ? arr[i].done : false };
+  arr[i] = { ...(arr[i] || {}), w: cur.w == null ? '' : cur.w, r: cur.r, done: arr[i] ? arr[i].done : false };
   for (let j = 0; j < i; j++) if (!arr[j]) arr[j] = { w: '', r: '', done: false };
   if (arr[i].done) { arr[i].done = false; row.classList.remove('done', 'pr'); $('.chk', row).setAttribute('aria-pressed', 'false'); }
   save();
@@ -885,7 +886,7 @@ function toggleSet(btn) {
   if (arr[i] && arr[i].done) { arr[i].done = false; save(); return render(); }
   const c = readRow(row), r = num(c.r), w = c.w == null ? 0 : num(c.w);
   if (!r || (ex.kind === 'wr' && w == null)) { toast(ex.kind === 'wr' ? 'Enter weight and reps first.' : 'Enter reps first.'); const inp = $('.in:placeholder-shown', row) || $('.in', row); return inp && inp.focus(); }
-  const before = computeStats(); arr[i] = { w: ex.kind === 'wr' ? w : '', r, done: true }; save();
+  const before = computeStats(); arr[i] = { ...(arr[i] || {}), w: ex.kind === 'wr' ? w : '', r, done: true }; if (!log.st) log.st = new Date().toISOString(); save();
   const after = computeStats(), lid = liftId(log, ex), a = (after.by[lid] || []).find(s => s.d === v), hadPrev = (before.by[lid] || []).some(s => s.d < v);
   render();
   if (a && a.pr) { toast(`NEW PR · ${LIFTS[lid].name} e1RM ${Math.round(a.e)} lb`, 'pr'); navigator.vibrate && navigator.vibrate([30, 40, 60]); }

@@ -4,6 +4,7 @@
 const SYS = {
   K: 200, EXP: 1.5, LV_MAX: 999, // XP needed to reach level n = K * (n-1)^EXP; cap is a safety bound, not a gameplay ceiling (S rank and final evos are at 100)
   SET: 10, MAIN: 5, PR: 75, DONE: 50, PROTEIN: 40,
+  PHOTO: 25, PHOTO_DAYS: 28,   /* physique check-in (photos.js): flat XP, once per 28 days, no multipliers; S.photoCI = dates awarded */
   STREAK_STEP: 0.02, STREAK_CAP: 1.5,
   KCAL_OVER: 1.10, KCAL_PEN: 50,
   RANKS: [['E', 1], ['D', 20], ['C', 40], ['B', 60], ['A', 80], ['S', 100]]
@@ -74,26 +75,29 @@ function sysDayLift(d, prsByDay, cid) {
 function sysXP(upTo) {
   const T = today(), end = upTo || T, stats = computeStats(), prsByDay = {};
   stats.prs.forEach(p => { prsByDay[p.d] = (prsByDay[p.d] || 0) + 1; });
-  const keys = [...Object.keys(S.logs), ...Object.keys(S.protein || {})].filter(k => k <= end).sort();
+  const ci = Array.isArray(S.photoCI) ? S.photoCI : [];
+  const keys = [...new Set([...Object.keys(S.logs), ...Object.keys(S.protein || {}), ...ci])].filter(k => k <= end).sort();
   const res = { total: 0, days: {}, pens: [], lv: 1, rank: 'E', run: 0 };
   if (!keys.length) return res;
   const PG = proteinGoal(), KG = kcalGoal(), cap = Math.round(KG * SYS.KCAL_OVER);
+  const bctx = typeof bxCtx === 'function' ? bxCtx() : null;   /* v22 build layer (build.js) */
   let total = 0, run = 0;
   for (let d = keys[0]; d <= end; d = addDays(d, 1)) {
     const cls = sysClassOn(d);
-    const day = { lift: 0, mult: 1, sets: 0, main: 0, prs: 0, done: 0, protein: 0, pen: 0, kcal: 0, cb: 0, cls: cls.id, pcap: sysPenOf(d) };
+    const day = { photo: ci.includes(d) ? SYS.PHOTO : 0, lift: 0, mult: 1, sets: 0, main: 0, prs: 0, done: 0, protein: 0, pen: 0, kcal: 0, cb: 0, cls: cls.id, pcap: sysPenOf(d) };
     const L = sysDayLift(d, prsByDay, cls.id), l = S.logs[d], sched = sessionFor(d);
     if (L) {
       day.mult = sysMultOf(run, cls);
       Object.assign(day, L);
       day.base = L.sets * SYS.SET + L.main * SYS.MAIN + L.prs * SYS.PR + L.done * SYS.DONE;
+      if (bctx) { day.bx = bxDay(d, bctx); day.build = day.bx.total; day.base += day.build; }   /* build XP joins the base: class + streak apply */
       if (cls.id === 'hu') day.cb = 0.05 * day.base;          /* Hunter: +5% of ALL lifting XP */
       day.lift = Math.round((day.base + day.cb) * day.mult);  /* class bonus first, THEN streak multiplier */
       day.run = run;
     }
     if (l && l.done) run++; else if (sched && d < T) run = 0;
     if (S.protein && S.protein[d] && proteinOf(d) >= PG) day.protein = SYS.PROTEIN;
-    total += day.lift + day.protein;
+    total += day.lift + day.protein + day.photo;
     day.kcal = kcalOf(d);
     if (day.kcal > cap) {
       const floor = sysCum(sysLevelOf(total));            // level can never drop
@@ -101,7 +105,7 @@ function sysXP(upTo) {
       day.pen = Math.round(total - after); total = after;
       res.pens.push({ d, kcal: day.kcal, cap, xp: day.pen });
     }
-    day.net = day.lift + day.protein - day.pen;
+    day.net = day.lift + day.protein + day.photo - day.pen;
     res.days[d] = day;
   }
   res.total = total; res.run = run; res.lv = sysLevelOf(total); res.rank = sysRankOf(res.lv);
@@ -215,19 +219,21 @@ function viewSystem() {
     <p class="src">${sysFmt(x.total - lvS)} / ${sysFmt(lvE - lvS)} XP to LV ${x.lv + 1} · ${sysFmt(x.total)} total XP · streak ${x.run} (×${sysMultOf(x.run, sysClassOn(T)).toFixed(2)})</p>
     ${recentPens.length ? `<div class="caution small"><b>[ PENALTY LOG · 7 DAYS ]</b>${recentPens.map(p => `${fmtL(p.d)}: ${sysFmt(p.kcal)} kcal &gt; ${sysFmt(p.cap)} · −${p.xp} XP`).join('<br>')}</div>` : ''}
   </section>
+  ${sysHook('top', x)}
   <section class="sys" aria-label="Stats">${sysHead('[STATS]')}
     <div class="stats">${['STR', 'AGI', 'VIT', 'SEN', 'END'].map(k => { const d = now[k] - past[k]; return `<div class="stat"><div><span>${k}</span></div><b>${now[k]}${d > 0 ? `<i>▲${d}</i>` : ''}</b></div>`; }).join('')}</div>
     <p class="src">Derived from your lifting log only. ▲ = gain in the last 14 days. ${sysFmt(now._sets)} sets · ${sysFmt(now._reps)} reps · ${sysFmt(now._vol)} lb lifted.</p>
   </section>
   ${sysQuest(x)}
+  ${sysHook('mid', x)}
   <section class="sys" aria-label="Rank">${sysHead('[HUNTER RANK]')}
     <div class="rankhero"><div class="badge"><b>${x.rank}</b></div>
       <div class="kv"><span>RANK</span><b>${x.rank}</b><span>LEVEL</span><b>${x.lv}</b><span>NEXT</span><b class="nx">${nextR ? `${nextR[0]} at LV ${nextR[1]}` : 'MAX'}</b></div></div>
     <div class="ladder">${SYS.RANKS.map(([r, m], i) => `<div class="${i < ri ? 'done' : i === ri ? 'cur' : i === ri + 1 ? 'nx' : ''}">${r}<small>LV ${m}</small></div>`).join('')}</div>
     ${nextR ? sysGoal(`XP TO RANK ${nextR[0]}`, x.total, sysCum(nextR[1]), 'XP', { note: `${sysFmt(Math.max(0, sysCum(nextR[1]) - x.total))} XP to go. Rank comes from XP: log lifts, finish sessions.` }) : ''}
-    <h4>[ MILESTONES · FLAVOR ONLY ]</h4>
+    ${typeof bxTargetsHTML === 'function' ? '<p class="src">Lift milestones moved to [BUILD TARGETS] and [STRENGTH GATES].</p>' : `<h4>[ MILESTONES · FLAVOR ONLY ]</h4>
     ${ms.map(([lid, n, m]) => sysGoal(`${n} ${m.toFixed(1)}×BW`, Math.round(bestE(lid)), Math.round(m * bw), 'lb e1RM')).join('')}
-    <p class="src">Milestones never block rank. e1RM = weight × (1 + reps/30).</p>
+    <p class="src">Milestones never block rank. e1RM = weight × (1 + reps/30).</p>`}
   </section>
   <details class="sys rules"><summary>${sysHead('[XP RULES] ▾')}</summary>
     <div class="rows">
@@ -240,6 +246,7 @@ function viewSystem() {
       <div class="row"><span>Protein goal hit (day)</span><b>+${SYS.PROTEIN}</b></div>
       <div class="row"><span>Over protein goal</span><b>no penalty</b></div>
       <div class="row bad"><span>Calories &gt; goal + 10% (day)</span><b>−${SYS.KCAL_PEN} (Corps Member −35)</b></div>
+      ${sysHook('rules', x)}
       <div class="row"><span>Level / rank can drop?</span><b>never</b></div>
       <div class="row"><span>XP to reach LV n</span><b>${SYS.K} × (n−1)^${SYS.EXP}</b></div>
       <div class="row"><span>Ranks</span><b>E1 · D20 · C40 · B60 · A80 · S100</b></div>
@@ -247,6 +254,9 @@ function viewSystem() {
     <p class="src">Class bonus is added to lifting XP first, then the streak multiplier applies. Class XP bonuses cover set XP (Hunter: all lifting XP). Switching class keeps past XP as earned. Missing a scheduled lift resets the streak; rest and game days don't. XP is recalculated from your log every time.</p>
   </details>`;
 }
+
+/* optional extension points (build.js / xpui.js fill these) */
+function sysHook(where, x) { try { return (typeof window !== 'undefined' && window.SYS_HOOKS && window.SYS_HOOKS[where]) ? window.SYS_HOOKS[where](x) : ''; } catch (e) { console.error(e); return ''; } }
 
 /* ---------- popups ---------- */
 function sysPopup(html, cls) {
@@ -289,6 +299,7 @@ function sysAfterFinish() {
       ${day.cb ? `<div class="row"><span>Class bonus (${esc(sysClassById(day.cls).evo[0])})</span><b class="g">+${day.cb.toFixed(1)}</b></div>` : ''}
       ${day.main ? `<div class="row"><span>Main lift sets (${day.main} × ${SYS.MAIN})</span><b>+${day.main * SYS.MAIN}</b></div>` : ''}
       ${day.prs ? `<div class="row"><span>PR bonus (${day.prs} × ${SYS.PR})</span><b class="g">+${day.prs * SYS.PR}</b></div>` : ''}
+      ${day.build ? `<div class="row"><span>Build bonuses (overload, targets, quests…)</span><b class="g">+${day.build}</b></div>` : ''}
       ${day.done ? `<div class="row"><span>Session finished</span><b>+${SYS.DONE}</b></div>` : ''}
       <div class="row"><span>Streak multiplier (${day.run || 0} in a row)</span><b>×${(day.mult || 1).toFixed(2)}</b></div>
       ${day.protein ? `<div class="row"><span>Protein goal hit</span><b>+${day.protein}</b></div>` : ''}
