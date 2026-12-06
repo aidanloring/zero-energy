@@ -369,7 +369,7 @@
     S = seed(); S.cls = { hist: [['0000-00-00', 'sk']], last: null }; S.xp = { qc: {}, gseen: [] };
     if (st === 'done' && sessionFor(T)) {   /* a finished session today so the breakdown shows lifting + the check-in line */
       const log = ensureLog(T, sessionFor(T)), sess = sessOf(log);
-      sess.ex.forEach(ex => { const last = lastSession(liftId(log, ex), T); log.sets[ex.id] = ex.sets.map((sp, j) => { const ls = last ? last.sets[Math.min(j, last.sets.length - 1)] : null; return { w: ls ? ls.w : '', r: ls ? ls.r : sp.hi, done: true, rir: 2 }; }); });
+      sess.ex.forEach(ex => { const last = lastSession(liftId(log, ex), T); log.sets[ex.id] = ex.sets.map((sp, j) => { const ls = last ? last.sets[Math.min(j, last.sets.length - 1)] : null; return { w: ls ? ls.w : '', r: ls ? ls.r : sp.hi, done: true }; }); });
       log.done = true; log.t = T + 'T19:00';
     }
     S.sys = null; sysInit(true); S.xp.gseen = Object.keys(bxCtx().gates).map(Number);

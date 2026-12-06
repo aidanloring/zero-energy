@@ -1,10 +1,10 @@
 'use strict';
-/* ZERO ENERGY — BUILD layer (v22 demo). Build-responsive XP: overload, build targets, e1RM power-ups,
+/* ZERO ENERGY — BUILD layer (v23). Build-responsive XP: overload, build targets, e1RM power-ups,
    physique balance, strength gates, daily bonus quests, weak-point checks.
    Loaded after system.js, before app.js. Uses app.js globals only at call time.
    Everything is derived from S.logs / S.bw / S.games / S.protein on every call, so XP replays deterministically.
-   Stored here: per-set optional s.rir (0..3, 3 = "3+") and s.flag (form break / pain), log.st (first set time),
-   S.xp = { qc: {date: [questIds self-checked]}, gseen: [gateIds already celebrated] }.
+   Stored here: log.st (first set time), S.xp = { qc: {date: [questIds self-checked]}, gseen: [gateIds already celebrated] }.
+   v23: per-set RIR and form/pain inputs were removed. Leftover s.rir / s.flag in old logs is ignored (harmless).
 
    ======================================================================================
    BUILD_CFG — every tunable number lives here.
@@ -15,7 +15,6 @@ const BUILD_CFG = {
   SOURCE: 'Pulse coaching targets · 2026-12-05',
   BW_DEFAULT: 188,                                   /* [P] lb; editable in Settings (S.bwDefault). Logged weigh-ins win. */
   E1RM: { minReps: 3, maxReps: 10 },                 /* [P] e1RM only from 3–10 rep sets, Epley w*(1+r/30). No 1RM testing. */
-  RIR_TARGET: [1, 2],                                /* [P] target reps in reserve */
   /* [P] build targets as × bodyweight, milestones [M1, M2, GOAL]. lifts: {liftId: factor to barbell-equivalent} */
   TARGETS: [
     { id: 'bench', name: 'Bench', kind: 'e1rm', ms: [0.75, 1.0, 1.25], lifts: { bench: 1, dbbench: 1.8, machpress: 1, inclbb: 1 } },  /* factors [F] (reuse SYSTEM STAT_GROUPS) */
@@ -86,7 +85,6 @@ const BUILD_CFG = {
   QUESTS: { min: 2, max: 3, xp: 15, proteinG: 180, sessionMin: 75 },
   QUEST_POOL: [
     { id: 'allsets', label: 'Finish all prescribed sets' },
-    { id: 'rirall', label: 'Log RIR on every set' },
     { id: 'warmup', label: 'Warm-up done' },
     { id: 'beat', label: 'Beat one lift by 1 rep or 5 lb' },
     { id: 'ecc', label: '3-sec eccentric on laterals' },
@@ -109,8 +107,8 @@ const bxRound = n => Math.round(n);
 const bxBW = d => { const v = (typeof bwOn === 'function') ? bwOn(d) : BX.BW_DEFAULT; return v > 0 ? v : BX.BW_DEFAULT; };
 const bxIsLower = lid => (typeof SYS_LEG_IDS !== 'undefined' && SYS_LEG_IDS.includes(lid));
 const bxStep = lid => bxIsLower(lid) ? BX.OVERLOAD.stepLower : BX.OVERLOAD.stepUpper;
-const bxGrind = s => s && s.rir === 0;
-const bxValid = s => s && s.done && !bxGrind(s) && !s.flag;            /* counts toward build bonuses */
+const bxGrind = s => false;                                           /* v23: RIR input removed; leftover s.rir is ignored */
+const bxValid = s => !!(s && s.done);                                 /* leftover s.flag is ignored */
 /* Epley e1RM, only for 3–10 reps (else 0). Bodyweight lifts add bodyweight. */
 function bxE1(lid, w, r, d) {
   const ex = LIFTS[lid]; if (!ex || w == null || !r) return 0;
@@ -171,7 +169,6 @@ function bxDayBlocks(ctx, d) {
   const out = [], ent = ctx.byDay[d];
   if (isGame(d)) out.push({ k: 'game', label: 'Game day: no bonus XP for lifting' });
   else if (isGame(addDays(d, 1))) out.push({ k: 'game', label: 'Game tomorrow: no bonus XP for lifting' });
-  if (ent && ent.lifts.some(l => l.sets.some(s => s.flag))) out.push({ k: 'flag', label: 'Form/pain flag logged: no bonus XP today' });
   const drop = bxBwDrop(d);
   if (drop != null && drop > BX.OVERLOAD.bwDropPerWeek) out.push({ k: 'bw', label: `Bodyweight down ${drop.toFixed(1)} lb this week: no bonus XP` });
   return out;
@@ -186,7 +183,7 @@ function bxLiftDay(ctx, e) {
   const prev = bxPrev(ctx, lid, d), pplan = prev ? prev.sets.filter(s => s.plan) : [];
   /* load jump guard */
   if (prev && ex.kind === 'wr' && diff(d, prev.d) <= O.jumpLookbackDays) {
-    const bw = Math.max(0, ...plan.filter(s => !s.flag).map(s => s.w || 0)), pw = Math.max(0, ...pplan.map(s => s.w || 0));
+    const bw = Math.max(0, ...plan.map(s => s.w || 0)), pw = Math.max(0, ...pplan.map(s => s.w || 0));
     if (pw > 0 && (bw - pw) / pw > O.maxJumpPct && (bw - pw) > bxStep(lid)) res.blocked = `${res.name}: load jump > ${Math.round(O.maxJumpPct * 100)}% vs last time`;
   }
   /* overload vs last session, set by set */
@@ -233,7 +230,7 @@ function bxLiftDay(ctx, e) {
 function bxGateTest(c, e, d) {
   if (!c.lifts.includes(e.lid)) return false;
   return e.sets.some(s => {
-    if (!s.done || s.flag || bxGrind(s)) return false;
+    if (!s.done) return false;
     const w = s.w || 0, r = s.r || 0;
     if (c.t === 'reps') return w >= 0 && r >= c.r;
     if (c.t === 'set') return (w >= c.w && r >= c.r) || bxE1(e.lid, w, r, d) >= c.w * (1 + c.r / 30) - 0.01;
@@ -294,7 +291,6 @@ function bxQuests(d, ctx, liftRes) {
     let auto = null, why = '';
     switch (q.id) {
       case 'allsets': auto = !!log && sess.ex.every(ex => (log.sets[ex.id] || []).slice(0, ex.sets.length).filter(s => s && s.done).length >= ex.sets.length); why = 'auto · from your log'; break;
-      case 'rirall': { const need = sets.filter(x => x.ex.kind !== 't'); auto = need.length > 0 && need.every(x => x.s.rir != null); why = 'auto · RIR on each set'; break; }
       case 'beat': auto = (liftRes || []).some(l => l.ovrKind); why = 'auto · vs last session'; break;
       case 'protein': if (S.protein && S.protein[d] && S.protein[d].length) { auto = proteinOf(d) >= BX.QUESTS.proteinG; why = `auto · ${Math.round(proteinOf(d))} g logged`; } break;
       case 'bwlog': auto = (S.bw || []).some(e => { const k = diff(d, e.d); return k >= 0 && k < 7; }); why = 'auto · Nutrition tab weigh-in'; break;
@@ -332,7 +328,6 @@ function bxDay(d, ctx) {
     if (capT < ovr + top) { const cut = ovr + top - capT; R.items.push({ k: 'cap', label: `Overload day cap (${BX.OVERLOAD.dayCap})`, xp: -cut }); }
     R.ovr = capT;   /* overload + top-range after the day cap */
   }
-  if (R.grind) R.blocked.push({ k: 'grind', label: `${R.grind} grind set${R.grind > 1 ? 's' : ''} (RIR 0): no bonus for ${R.grind > 1 ? 'those sets' : 'that set'}` });
   if (R.extra) R.blocked.push({ k: 'extra', label: `${R.extra} extra set${R.extra > 1 ? 's' : ''} beyond the plan: no bonus` });
   (ctx.groupAward[d] || []).forEach(g => { const xp = bxRound(BX.GROUP_XP * BX.GROUPS[g].w); R.grp += xp; R.groups.push(g); R.items.push({ k: 'grp', label: `Weekly target hit · ${BX.GROUPS[g].name}`, xp }); });
   BX.GATES.forEach(g => { if (ctx.gates[g.n] === d) { R.gate += BX.GATE_XP; R.gates.push(g.n); R.items.push({ k: 'gate', label: `GATE ${g.n} CLEARED · ${g.name}`, xp: BX.GATE_XP }); } });

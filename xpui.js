@@ -47,14 +47,7 @@
       const r = bxLiftDay(ctx, e);
       if (r.top) out += `<p class="bx-up">▲ Every set at the top of the range. Go up next time.</p>`;
     }
-    if (sets.some(s => s && s.done && s.flag)) out += `<div class="bx-stop" role="alert"><b>⚠ STOP AND GET IT CHECKED</b>Form break or pain logged on this lift. Bonus XP is off for today.</div>`;
     return out ? `<div class="bx-card">${out}</div>` : '';
-  };
-  const rirTxt = v => v == null ? '–' : v >= 3 ? '3+' : String(v);
-  window.bxSetExtras = function (ex, s, i, editable, nm) {
-    if (!s || !s.done) return '';
-    const rir = ex.kind === 't' ? '' : `<button class="rirb ${s.rir === 0 ? 'grind' : (s.rir === 1 || s.rir === 2) ? 'ok' : ''}" data-rir aria-label="${esc(nm)} reps in reserve: ${rirTxt(s.rir)}. Tap to change" ${editable ? '' : 'disabled'}>RIR <b>${rirTxt(s.rir)}</b>${s.rir === 0 ? '<em>GRIND</em>' : ''}</button>`;
-    return `<div class="setx">${rir}<button class="flagb ${s.flag ? 'on' : ''}" data-flag aria-pressed="${!!s.flag}" aria-label="${esc(nm)}: form break or pain" ${editable ? '' : 'disabled'}>⚑ ${s.flag ? 'Form / pain logged' : 'Form / pain'}</button></div>`;
   };
 
   /* ---------- quest card ---------- */
@@ -113,7 +106,7 @@
   function gateProg(g, d, ctx) {   /* progress toward the first condition */
     const c = g.any[g.any.length - 1].t === 'e1rm' && g.any.length > 1 ? g.any[0] : g.any[0];
     let best = 0, need = 0, u = 'lb e1RM';
-    if (c.t === 'reps') { need = c.r; u = 'reps'; c.lifts.forEach(l => (ctx.hist[l] || []).forEach(h => h.sets.forEach(s => { if (h.d <= d && !s.flag && !bxGrind(s) && (s.w || 0) >= 0) best = Math.max(best, s.r || 0); }))); }
+    if (c.t === 'reps') { need = c.r; u = 'reps'; c.lifts.forEach(l => (ctx.hist[l] || []).forEach(h => h.sets.forEach(s => { if (h.d <= d && s.done && (s.w || 0) >= 0) best = Math.max(best, s.r || 0); }))); }
     else { need = c.t === 'set' ? c.w * (1 + c.r / 30) : (c.v != null ? c.v : c.bw * bxBW(d)); c.lifts.forEach(l => (ctx.hist[l] || []).forEach(h => h.sets.forEach(s => { if (h.d <= d && bxValid(s)) best = Math.max(best, bxE1(l, s.w, s.r, h.d)); }))); }
     return { best, need, u };
   }
@@ -128,7 +121,7 @@
       return `<div class="bx-gate ${cd ? 'ok' : ''}"><div class="hex"><b>${g.n}</b></div><div><span>${esc(g.name)}</span><small>${cd ? 'TITLE · ' + esc(g.title.toUpperCase()) : `+${BUILD_CFG.GATE_XP} XP · title`}</small>${extra}</div>${st}</div>`;
     }).join('');
     return `<section class="sys" aria-label="Strength gates">${sysHead(`[STRENGTH GATES · ${Object.values(ctx.gates).filter(x => x <= d).length}/${BUILD_CFG.GATES.length}]`)}${rows}
-      <p class="src">Cleared by a logged set or by e1RM from a 3–10 rep set. Never max attempts. Grind (RIR 0) and flagged sets don't count.</p></section>`;
+      <p class="src">Cleared by a logged set or by e1RM from a 3–10 rep set. Never max attempts.</p></section>`;
   }
   function weakSection(d) {
     const W = bxWeak(d, cctx()); if (!W.length) return '';
@@ -169,20 +162,13 @@
       return [['Overload: +5 lb upper / +10 lb lower, same reps', `+${O.loadXP}`], ['Overload: +1 rep at same weight', `+${O.repXP}/rep`], ['All sets at top of rep range', `+${O.topRangeXP}`],
       ['Overload cap', `${O.liftCap}/lift · ${O.dayCap}/day`], ['POWER UP: new e1RM (3–10 reps)', `+${P.base} +${P.perPct}/1% (cap ${P.cap})`], ['Build target, per planned set', `up to +${BUILD_CFG.TARGET_XP.perSetMax}`],
       ['Physique check-in (photos, once per 4 weeks)', `+${SYS.PHOTO}`], ['Weekly muscle target hit', `${BUILD_CFG.GROUP_XP} × look wt`], ['Strength gate (once)', `+${BUILD_CFG.GATE_XP}`], ['Bonus quest', `+${XPQ}`]].map(([a, b]) => `<div class="row"><span>${a}</span><b>${b}</b></div>`).join('') +
-        `<div class="row bad"><span>No bonus: RIR 0, form/pain flag, &gt;10% jump, extra sets, game day or day before, BW −1.5 lb/wk</span><b>0</b></div>`;
+        `<div class="row bad"><span>No bonus: &gt;10% jump, extra sets, game day or day before, BW −1.5 lb/wk</span><b>0</b></div>`;
     }
   };
 
-  /* ---------- events: RIR / flag / quests / bodyweight setting ---------- */
+  /* ---------- events: quests / bodyweight setting ---------- */
   main.addEventListener('click', e => {
     const t = e.target.closest('button'); if (!t) return;
-    if (t.matches('[data-rir],[data-flag]')) {
-      const row = t.closest('.set'), card = row.closest('.ex'), v = UI.view, log = S.logs[v]; if (!log) return;
-      const s = (log.sets[card.dataset.ex] || [])[+row.dataset.i]; if (!s || !s.done) return;
-      if (t.matches('[data-rir]')) { const order = [null, 2, 1, 0, 3]; const k = order.indexOf(s.rir == null ? null : s.rir); s.rir = order[(k + 1) % order.length]; if (s.rir == null) delete s.rir; save(); render(); if (s.rir === 0) toast('RIR 0 = grind. Target is 1–2 in reserve. No bonus on that set.', 'warn'); }
-      else { s.flag = !s.flag; if (!s.flag) delete s.flag; save(); render(); if (s.flag) { toast('Stop and get it checked.', 'warn'); buzz([40, 60, 40]); } }
-      return;
-    }
     if (t.matches('[data-q]')) {
       if (t.getAttribute('aria-disabled') === 'true') { const q = t.querySelector('small'); return toast(q ? 'Auto quest: ' + q.textContent : 'Auto quest'); }
       const d = t.dataset.qd, st = bxState(), arr = st.qc[d] = st.qc[d] || [], id = t.dataset.q, i = arr.indexOf(id);
@@ -419,8 +405,6 @@
   document.querySelectorAll('.lu-demobar').forEach(n => n.remove());
   function demoState() {
     const T = today(); S = seed(); S.cls = { hist: [['0000-00-00', 'sk']], last: null };
-    const r = bxRng(99);
-    Object.keys(S.logs).forEach(d => { const l = S.logs[d]; Object.values(l.sets).forEach(a => a.forEach(s => { if (s.done && r() < .85) s.rir = 1 + Math.floor(r() * 2); })); });
     /* demo: a lighter shoulder fortnight so the weak-point rule has something to show */
     if (DEMO === 'weak' || DEMO === 'body') {
       const mon = bxMon(T);
@@ -441,14 +425,7 @@
       const lid = liftId(log, ex), last = lastSession(lid, T);
       log.sets[ex.id] = ex.sets.map((sp, j) => { const ls = last ? last.sets[Math.min(j, last.sets.length - 1)] : null; return { w: ls ? ls.w : '', r: ls ? ls.r : sp.hi, done: k < 2 ? j < nDone : (k === 2 && j === 0) }; });
     });
-    log.sets[sess.ex[0].id].forEach((s, j) => { if (s.done) s.rir = j === 1 ? 0 : 2; });
     log.st = T + 'T18:05:00';
-    if (Q.get('beat')) {   /* a good day: +5 lb on the main lift, +1 rep on the second lift, a self-checked quest */
-      log.sets[sess.ex[0].id].forEach(s => { s.w = num(s.w) + 5; s.done = true; s.rir = 2; });
-      const a = log.sets[sess.ex[1].id]; a[0].r = num(a[0].r) + 1; a[0].rir = 1;
-      const q = bxQuests(T, bxCtx(), []).find(x => !x.auto); if (q) S.xp.qc[T] = [q.id];
-    }
-    if (Q.get('flag')) { const a = log.sets[sess.ex[1].id]; a[1].flag = true; a[1].rir = 1; }
   }
   const scrollToEl = (el, off) => { if (!el) return; const y = el.getBoundingClientRect().top + scrollY - (off || 120); scrollTo(0, Math.max(0, y)); };
   const sl = ms => new Promise(r => setTimeout(r, ms));
