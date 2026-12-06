@@ -10,7 +10,7 @@ The app starts empty. In Settings you can **Load sample data** (about 10 weeks o
 - Set logging, estimated 1RM charts, and PRs
 - Bodyweight tracking
 - Nutrition: protein (190 g goal) and calories (default 2,900 kcal/day, editable in Settings)
-- Barcode scan or manual entry, looked up on Open Food Facts (packaged foods only)
+- Barcode scan, custom entry, or one-tap Quick add (save foods you eat often; star a log to save it). Looked up on Open Food Facts (packaged foods only)
 - Optional basketball game days with a suggested lift swap
 - Physique log (System tab): front/side/back photos kept only in this browser's IndexedDB, ghost overlay of your last photo, side-by-side and slider compare, check-in every 4 weeks (+25 XP), zip/share export. Never uploaded. Clearing browser data erases them, so export now and then.
 - Add to the iPhone home screen from Safari (Share → Add to Home Screen)
