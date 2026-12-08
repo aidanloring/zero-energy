@@ -1,5 +1,5 @@
 'use strict';
-/* ZERO ENERGY — build XP UI + animations (v22 demo). Loaded last. Uses build.js logic; never changes XP math.
+/* ZERO ENERGY — build XP UI + animations (v25 gate demo). Loaded last. Uses build.js logic; never changes XP math.
    Animations: set pop, PR flash, POWER UP, gate cleared, weak-point notice. transform/opacity + canvas, tap skips,
    prefers-reduced-motion = quick fade, one short vibrate. Demo: ?demo=setpop|pr|powerup|gate|quest|weak|body (never writes storage). */
 (() => {
@@ -295,54 +295,192 @@
     return c;
   }
 
-  /* 10. gate cleared: full-screen takeover with loot (tap CLAIM or anywhere after it lands) */
+  /* 10. gate cleared (v25 demo): doors split from a seam of light, lightning + god rays, GATE N CLEARED glitch slam,
+     title badge stamp + shockwave, XP count-up, CLAIM glow-in. Intro ≈2.3s, tap skips to final, reduced motion = fade. */
   const ROM = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-  function gateCleared(g, xp, done) {
+  const GX_RUNES = "<svg xmlns='http://www.w3.org/2000/svg' width='45.03' height='78' viewBox='0 0 45.03 78'><g fill='none' stroke='%23b79cff' stroke-opacity='.15' stroke-width='1'><path d='M0 -26 22.5 -13 22.5 13 0 26-22.5 13-22.5-13ZM45 -26 67.5-13 67.5 13 45 26 22.5 13 22.5-13ZM22.5 13 45 26 45 52 22.5 65 0 52 0 26ZM0 52 22.5 65 22.5 91 0 104-22.5 91-22.5 65ZM45 52 67.5 65 67.5 91 45 104 22.5 91 22.5 65Z'/></g><g fill='none' stroke='%23cdb6ff' stroke-opacity='.26' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'><path d='M22.5 26v11M17.5 30h10M16.5 43l6 7 6-7M-5 5l5 6 5-6M40 5l5 6 5-6'/></g></svg>";
+  const GX_T = { seam: .12, door: .42, doorEnd: 1.22, s1: .52, s2: .86, main: 1.18, text: 1.3, badge: 1.64, xp: 1.8, xpEnd: 2.12, claim: 2.1, end: 2.32 };
+  const gxEase = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  const gxClamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+
+  /* procedural lightning: midpoint displacement + branches */
+  function gxBolt(x1, y1, x2, y2, disp, rng, depth, segs, branches) {
+    if (disp < 5 || depth > 7) { segs.push([x1, y1, x2, y2]); return; }
+    const mx = (x1 + x2) / 2 + (rng() - .5) * disp, my = (y1 + y2) / 2 + (rng() - .5) * disp * .25;
+    gxBolt(x1, y1, mx, my, disp / 1.9, rng, depth + 1, segs, branches);
+    gxBolt(mx, my, x2, y2, disp / 1.9, rng, depth + 1, segs, branches);
+    if (rng() < .32 && depth >= 1 && depth < 6) {
+      const side = rng() < .5 ? -1 : 1, ang = side * (.7 + rng() * .6), len = Math.hypot(x2 - x1, y2 - y1) * (.18 + rng() * .28);
+      const bx = mx + Math.sin(ang) * len, by = my + Math.cos(ang) * len * (rng() < .5 ? 1 : -1) * .6;
+      gxBolt(mx, my, bx, by, disp / 2.2, rng, depth + 2, branches, []);
+    }
+  }
+  function gxStrikeSet(cx, H, rng, power) {
+    const main = [], br = [];
+    gxBolt(cx + (rng() - .5) * 6, -10, cx + (rng() - .5) * 6, H + 10, 70 * power, rng, 0, main, br);
+    /* side forks reaching toward the edges */
+    const forks = [];
+    for (let i = 0; i < 2; i++) {
+      const y = H * (.22 + rng() * .56), side = i === 0 ? -1 : 1, f = [], fb = [];
+      gxBolt(cx, y, cx + side * (175 + rng() * 80) * power, y + (rng() - .5) * H * .3, 50, rng, 1, f, fb);
+      forks.push(...f, ...fb);
+    }
+    return { main, br: br.concat(forks) };
+  }
+  function gxDrawSegs(g, segs, w, col, blur) {
+    g.lineWidth = w; g.strokeStyle = col; g.shadowColor = '#a78bfa'; g.shadowBlur = blur;
+    g.beginPath(); segs.forEach(s => { g.moveTo(s[0], s[1]); g.lineTo(s[2], s[3]); }); g.stroke();
+  }
+
+  function gateCleared(g0, xp, done) {
     document.querySelectorAll('.xp-gate').forEach(n => n.remove());
-    const el = mk('div', 'xp-gate', `<i class="vig"></i><i class="scan"></i><canvas></canvas>
-      <div class="gt-top">[ GATE CLEARED ]</div><div class="gt-line"></div>
-      <div class="gt-portal"><i class="r1"></i><i class="r2"></i><i class="r3"></i><b>${ROM[g.n] || g.n}</b></div>
-      <div class="gt-name">GATE ${g.n} · ${esc(g.name.toUpperCase())}</div>
-      <div class="gt-loot"><div class="lh">[ LOOT ]</div>
-        <div class="li xp"><span>XP</span><b>+${xp}</b></div>
-        <div class="li"><span>TITLE</span><b>${esc(g.title.toUpperCase())}</b></div>
-        <div class="li"><span>BADGE</span><b><i class="hx">${g.n}</i>GATE ${ROM[g.n] || g.n}</b></div></div>
-      <button class="gt-claim">CLAIM</button><s class="gt-fl"></s>`);
-    el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', `Gate ${g.n} cleared: ${g.name}. Plus ${xp} XP, title ${g.title}.`);
+    const g = g0, rn = ROM[g.n] || g.n, title = esc(String(g.title || '').toUpperCase()), head = `GATE ${g.n} CLEARED`;
+    const el = mk('div', 'xp-gate gx2', `
+      <div class="gx-shake">
+        <i class="gx-core"></i>
+        <div class="gx-door l" style="--rune:url(&quot;data:image/svg+xml,${GX_RUNES}&quot;)"><i class="gx-edge"></i></div>
+        <div class="gx-door r" style="--rune:url(&quot;data:image/svg+xml,${GX_RUNES}&quot;)"><i class="gx-edge"></i></div>
+        <i class="gx-seam"></i>
+        <canvas class="gx-cv"></canvas>
+        <div class="gx-stage">
+          <div class="gt-top" data-t="[ ${head} ]"><span class="gx-base">[ ${head} ]</span><span class="gx-gh a" aria-hidden="true">[ ${head} ]</span><span class="gx-gh b" aria-hidden="true">[ ${head} ]</span><i class="gx-scanl" aria-hidden="true"></i></div>
+          <div class="gx-sub">GATE ${rn} · ${esc(String(g.name || '').toUpperCase())}</div>
+          <div class="gx-badge"><i class="gx-shock"></i><i class="gx-shock s2"></i>
+            <div class="gx-hex"><svg viewBox="0 0 120 132" aria-hidden="true"><path d="M60 3 115 34v64L60 129 5 98V34Z" fill="rgba(124,58,237,.22)" stroke="#cdb6ff" stroke-width="2.2"/><path d="M60 12 107 38.5v55L60 120 13 93.5v-55Z" fill="none" stroke="rgba(183,156,255,.45)" stroke-width="1"/></svg>
+              <small>TITLE</small><b>${title}</b></div></div>
+          <div class="gx-xp"><span>+</span><b data-xp>0</b><span> XP</span></div>
+          <button class="gt-claim">CLAIM</button>
+        </div>
+      </div>
+      <s class="gt-fl"></s>`);
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', `Gate ${g.n} cleared: ${g.name}. Plus ${xp} XP, title ${g.title}.`);
     document.body.appendChild(el);
     const $q = s => el.querySelector(s), $a = s => [...el.querySelectorAll(s)];
-    let landed = false;
-    const c = Ctl(() => {
-      if (!landed) { landed = true; showFinal(); return; }
-    });
-    function showFinal() {   /* skip = jump to final loot state, then wait for CLAIM */
+    const xpEl = $q('[data-xp]'), claim = $q('.gt-claim');
+    let landed = false, stopFx = false;
+    const c = Ctl(() => { if (!landed) { landed = true; showFinal(); } });
+    function showFinal() {
       c.anims.forEach(a => { try { a.cancel(); } catch (e) { } });
-      el.classList.add('final');
+      stopFx = true; cancelAnimationFrame(fxRaf);
+      el.classList.add('final'); xpEl.textContent = f0(xp);
+      drawFinalFx();
     }
-    const close = () => { el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'both' }).onfinish = () => { el.remove(); done && done(); }; };
-    $q('.gt-claim').addEventListener('click', e => { e.stopPropagation(); close(); });
-    if (RM()) { el.classList.add('final'); el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250 }); c.done = true; setTimeout(() => $q('.gt-claim').focus(), 50); return c; }
-    const IMP = .62;
-    const P = particles($q('canvas'), { n: 90, cx: innerWidth / 2, cy: innerHeight * .33, sp: 520, seed: 5 });
-    c.A(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
-    c.A($q('.gt-top'), [{ opacity: 0, letterSpacing: '.9em' }, { opacity: 1, letterSpacing: '.36em' }], { duration: 420, delay: 120 });
-    c.A($q('.gt-line'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 380, delay: 200 });
-    c.A($q('.r1'), [{ transform: 'scale(.1) rotate(0deg)', opacity: 0 }, { transform: 'scale(1) rotate(200deg)', opacity: 1 }], { duration: 650, delay: 120, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    c.A($q('.r2'), [{ transform: 'scale(.1) rotate(0deg)', opacity: 0 }, { transform: 'scale(1) rotate(-160deg)', opacity: 1 }], { duration: 700, delay: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    c.A($q('.r3'), [{ transform: 'scale(.2)', opacity: .9 }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 700, delay: IMP * 1000 });
-    c.A($q('.gt-portal b'), [{ transform: 'scale(3)', opacity: 0 }, { transform: 'scale(.9)', opacity: 1, offset: .75 }, { transform: 'scale(1)', opacity: 1 }], { duration: 300, delay: IMP * 1000 - 260, easing: 'cubic-bezier(.5,0,.75,0)' });
-    c.A($q('.gt-fl'), [{ opacity: 0 }, { opacity: .8 }, { opacity: 0 }], { duration: 280, delay: IMP * 1000 });
-    c.A($q('.gt-portal'), [{ transform: 'translate(0,0)' }, { transform: 'translate(-7px,4px)' }, { transform: 'translate(6px,-3px)' }, { transform: 'translate(-3px,2px)' }, { transform: 'translate(0,0)' }], { duration: 260, delay: IMP * 1000, fill: 'none' });
-    c.A($q('.gt-name'), [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: 900 });
-    c.A($q('.gt-loot'), [{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 1100 });
-    $a('.li').forEach((li, i) => c.A(li, [{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 1250 + i * 220 }));
-    c.A($q('.gt-claim'), [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 2000 });
-    c.at(IMP * 1000, () => buzz([30, 30, 70]));
-    const t0 = performance.now(); const f = now => { const t = (now - t0) / 1000; P(t - IMP); if (t < IMP + 1.5 && !landed) c.raf = requestAnimationFrame(f); }; c.raf = requestAnimationFrame(f);
-    c.at(2350, () => { landed = true; c.done = true; document.removeEventListener('pointerdown', c.pd, true); el.classList.add('final'); c.anims.forEach(a => { try { a.finish(); } catch (e) { } }); $q('.gt-claim').focus(); });
+    const close = () => { stopFx = true; cancelAnimationFrame(fxRaf); el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'both' }).onfinish = () => { el.remove(); done && done(); }; };
+    claim.addEventListener('click', e => { e.stopPropagation(); if (!el.classList.contains('final')) return; close(); });
+
+    /* ---- canvas FX: god rays, lightning, embers ---- */
+    const cv = $q('.gx-cv'), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = cv.clientWidth || innerWidth, H = cv.clientHeight || innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const ctx = cv.getContext('2d'), cx = W / 2, cy = H * .46;
+    const rng = bxRng(97 + g.n * 13);
+    const strikes = [
+      { t: GX_T.s1, dur: .2, p: .55, sets: [gxStrikeSet(cx, H, rng, .7), gxStrikeSet(cx, H, rng, .7)] },
+      { t: GX_T.s2, dur: .22, p: .8, sets: [gxStrikeSet(cx, H, rng, .9), gxStrikeSet(cx, H, rng, .9), gxStrikeSet(cx, H, rng, .9)] },
+      { t: GX_T.main, dur: .34, p: 1, sets: [gxStrikeSet(cx, H, rng, 1.15), gxStrikeSet(cx, H, rng, 1.15), gxStrikeSet(cx, H, rng, 1.15)] }
+    ];
+    const rays = Array.from({ length: 9 }, (_, i) => ({ a: (i / 9) * Math.PI * 2 + rng() * .3, w: .05 + rng() * .09, sp: (rng() - .5) * .18, k: .55 + rng() * .45 }));
+    const embers = Array.from({ length: 34 }, () => ({ x: cx + (rng() - .5) * W * .5, y: H * (.45 + rng() * .6), vx: (rng() - .5) * 14, vy: -(28 + rng() * 70), life: 1.2 + rng() * 1.4, sz: .8 + rng() * 2, dl: rng() * .8, ph: rng() * 6.28 }));
+    const doorOpen = t => t <= GX_T.door ? 0 : gxEase(gxClamp((t - GX_T.door) / (GX_T.doorEnd - GX_T.door)));
+    let fxRaf = 0;
+    function drawFx(t) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+      const open = doorOpen(t), gap = open * W;
+      ctx.globalCompositeOperation = 'lighter';
+      /* god rays: clipped to the opening between the doors */
+      if (open > .01) {
+        ctx.save(); ctx.beginPath(); ctx.rect(cx - gap / 2, 0, gap, H); ctx.clip();
+        const burst = gxClamp((t - .55) / .7), fade = 1 - .45 * gxClamp((t - 1.6) / .9);
+        const inten = burst * fade;
+        const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(gap * .9, 60) + 160 * burst);
+        glow.addColorStop(0, `rgba(255,255,255,${.55 * inten})`); glow.addColorStop(.25, `rgba(205,182,255,${.38 * inten})`); glow.addColorStop(1, 'rgba(124,58,237,0)');
+        ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+        const L = Math.hypot(W, H);
+        rays.forEach(r => {
+          const a = r.a + t * r.sp, hw = r.w * (.6 + .4 * burst);
+          const grd = ctx.createRadialGradient(cx, cy, 10, cx, cy, L * .7);
+          grd.addColorStop(0, `rgba(240,232,255,${.34 * inten * r.k})`); grd.addColorStop(.45, `rgba(167,139,250,${.16 * inten * r.k})`); grd.addColorStop(1, 'rgba(124,58,237,0)');
+          ctx.fillStyle = grd; ctx.beginPath(); ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + Math.cos(a - hw) * L, cy + Math.sin(a - hw) * L); ctx.lineTo(cx + Math.cos(a + hw) * L, cy + Math.sin(a + hw) * L); ctx.closePath(); ctx.fill();
+        });
+        ctx.restore();
+      }
+      /* lightning strikes with flicker */
+      strikes.forEach(s => {
+        const u = t - s.t; if (u < 0 || u > s.dur) return;
+        const k = u / s.dur, env = (1 - k) * (1 - k);
+        const fl = Math.sin(u * 140) * Math.sin(u * 61 + 1.3) > -.25 ? 1 : .25;
+        const a = env * fl * s.p;
+        const set = s.sets[Math.min(s.sets.length - 1, Math.floor(u / .055))];
+        gxDrawSegs(ctx, set.br, 5, `rgba(139,92,246,${.22 * a})`, 18);
+        gxDrawSegs(ctx, set.main, 9, `rgba(124,58,237,${.28 * a})`, 26);
+        gxDrawSegs(ctx, set.main, 3.2, `rgba(196,170,255,${.75 * a})`, 12);
+        gxDrawSegs(ctx, set.main, 1.2, `rgba(255,255,255,${.95 * a})`, 4);
+        gxDrawSegs(ctx, set.br, 1, `rgba(235,225,255,${.7 * a})`, 6);
+      });
+      /* embers drift up */
+      const e0 = .95;
+      embers.forEach((p, i) => {
+        const tt = t - e0 - p.dl; if (tt < 0) return;
+        const k = (tt % p.life) / p.life, a = Math.sin(k * Math.PI) * .85 * gxClamp((t - e0) / .4);
+        const x = p.x + p.vx * tt + Math.sin(tt * 3 + p.ph) * 7, y = p.y + p.vy * (tt % p.life);
+        const col = i % 3 === 0 ? '255,255,255' : i % 3 === 1 ? '205,182,255' : '167,139,250';
+        ctx.fillStyle = `rgba(${col},${a})`; ctx.shadowColor = '#a78bfa'; ctx.shadowBlur = 7;
+        ctx.beginPath(); ctx.arc(x, y, p.sz * (1 - k * .35), 0, 7); ctx.fill();
+      });
+      ctx.shadowBlur = 0; ctx.globalCompositeOperation = 'source-over';
+    }
+    function drawFinalFx() {   /* static final: soft rays from behind, a few embers */
+      drawFx(GX_T.end + 1.2);
+    }
+
+    if (RM()) { el.classList.add('final', 'rm'); el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250 }); xpEl.textContent = f0(xp); landed = true; c.done = true; document.removeEventListener('pointerdown', c.pd, true); drawFinalFx(); setTimeout(() => claim.focus(), 50); return c; }
+
+    /* ---- timeline ---- */
+    const T = GX_T, ms = s => Math.round(s * 1000);
+    c.A(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 220 });
+    c.A($q('.gx-core'), [{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 40 });
+    c.A($q('.gx-seam'), [{ transform: 'translateX(-50%) scaleY(0)', opacity: 0 }, { transform: 'translateX(-50%) scaleY(1)', opacity: 1, offset: .8 }, { transform: 'translateX(-50%) scaleY(1)', opacity: 1 }], { duration: 320, delay: ms(T.seam) });
+    c.A($q('.gx-seam'), [{ opacity: 1 }, { opacity: 0 }], { duration: 260, delay: ms(T.main + .1) });
+    const dEase = 'cubic-bezier(.65,.02,.2,1)';
+    c.A($q('.gx-door.l'), [{ transform: 'translateX(0)' }, { transform: 'translateX(-101%)' }], { duration: ms(T.doorEnd - T.door), delay: ms(T.door), easing: dEase });
+    c.A($q('.gx-door.r'), [{ transform: 'translateX(0)' }, { transform: 'translateX(101%)' }], { duration: ms(T.doorEnd - T.door), delay: ms(T.door), easing: dEase });
+    $a('.gx-edge').forEach(e => c.A(e, [{ opacity: .2 }, { opacity: 1, offset: .5 }, { opacity: .55 }], { duration: ms(T.doorEnd - T.door), delay: ms(T.door) }));
+    /* one soft full-screen flash on the main strike only (photosensitivity: ≤3 flashes/s) */
+    c.A($q('.gt-fl'), [{ opacity: 0 }, { opacity: .2, offset: .3 }, { opacity: 0 }], { duration: 300, delay: ms(T.main) });
+    c.A($q('.gx-shake'), [{ transform: 'translate(0,0)' }, { transform: 'translate(-6px,3px)' }, { transform: 'translate(5px,-4px)' }, { transform: 'translate(-4px,-2px)' }, { transform: 'translate(2px,2px)' }, { transform: 'translate(0,0)' }], { duration: 300, delay: ms(T.main), fill: 'none' });
+    /* GATE N CLEARED slam + glitch */
+    const top = $q('.gt-top');
+    c.A(top, [{ opacity: 0, transform: 'scale(1.38)' }, { opacity: 1, transform: 'scale(.96)', offset: .7 }, { opacity: 1, transform: 'scale(1)' }], { duration: 320, delay: ms(T.text), easing: 'cubic-bezier(.2,.9,.25,1)' });
+    c.A($q('.gx-gh.a'), [{ opacity: 0, transform: 'translate(0,0)', clipPath: 'inset(0 0 0 0)' }, { opacity: .9, transform: 'translate(-5px,-1px)', clipPath: 'inset(8% 0 62% 0)', offset: .2 }, { opacity: .8, transform: 'translate(4px,1px)', clipPath: 'inset(55% 0 18% 0)', offset: .45 }, { opacity: .6, transform: 'translate(-3px,0)', clipPath: 'inset(30% 0 40% 0)', offset: .7 }, { opacity: 0, transform: 'translate(0,0)', clipPath: 'inset(0 0 0 0)' }], { duration: 520, delay: ms(T.text) });
+    c.A($q('.gx-gh.b'), [{ opacity: 0, transform: 'translate(0,0)', clipPath: 'inset(0 0 0 0)' }, { opacity: .8, transform: 'translate(5px,1px)', clipPath: 'inset(60% 0 10% 0)', offset: .25 }, { opacity: .7, transform: 'translate(-4px,-1px)', clipPath: 'inset(15% 0 55% 0)', offset: .55 }, { opacity: 0, transform: 'translate(0,0)', clipPath: 'inset(0 0 0 0)' }], { duration: 520, delay: ms(T.text) });
+    c.A($q('.gx-scanl'), [{ opacity: 0, transform: 'translateY(-120%)' }, { opacity: .9, offset: .15 }, { opacity: .9, offset: .8 }, { opacity: 0, transform: 'translateY(120%)' }], { duration: 460, delay: ms(T.text) });
+    c.A($q('.gx-sub'), [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 280, delay: ms(T.text + .22) });
+    /* title badge stamp + shockwave */
+    c.A($q('.gx-hex'), [{ opacity: 0, transform: 'scale(2.1)' }, { opacity: 1, transform: 'scale(.92)', offset: .65 }, { opacity: 1, transform: 'scale(1.03)', offset: .85 }, { opacity: 1, transform: 'scale(1)' }], { duration: 380, delay: ms(T.badge), easing: 'cubic-bezier(.3,.7,.3,1)' });
+    c.A($q('.gx-shock'), [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.5)' }, { opacity: .9, offset: .15 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(2.1)' }], { duration: 620, delay: ms(T.badge + .2) });
+    c.A($q('.gx-shock.s2'), [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.5)' }, { opacity: .6, offset: .15 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(2.6)' }], { duration: 760, delay: ms(T.badge + .3) });
+    /* XP + claim */
+    c.A($q('.gx-xp'), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 240, delay: ms(T.xp - .08) });
+    c.A(claim, [{ opacity: 0, transform: 'translateY(12px)', boxShadow: '0 0 0 rgba(124,58,237,0)' }, { opacity: 1, transform: 'none', boxShadow: '0 0 26px rgba(167,139,250,.95)', offset: .7 }, { opacity: 1, transform: 'none', boxShadow: '0 0 16px rgba(124,58,237,.8)' }], { duration: 360, delay: ms(T.claim) });
+    c.at(ms(T.s2), () => buzz(15));
+    c.at(ms(T.main), () => buzz([30, 30, 60]));
+    c.at(ms(T.badge + .2), () => buzz(25));
+    const t0 = performance.now();
+    const f = now => {
+      if (stopFx) return;
+      const t = (now - t0) / 1000;
+      drawFx(t);
+      if (t >= T.xp) { const k = gxClamp((t - T.xp) / (T.xpEnd - T.xp)), e = 1 - Math.pow(1 - k, 3); xpEl.textContent = f0(xp * e); }
+      fxRaf = requestAnimationFrame(f);
+    };
+    fxRaf = requestAnimationFrame(f);
+    c.at(ms(T.end), () => { landed = true; c.done = true; document.removeEventListener('pointerdown', c.pd, true); el.classList.add('final'); c.anims.forEach(a => { try { a.finish(); } catch (e) { } }); xpEl.textContent = f0(xp); claim.focus(); });
     c.noSkip = ev => !ev.target.closest('.gt-claim');
     return c;
   }
+
 
   /* 11. weak point popup (System notice, red) */
   function weakPopup(list) {
@@ -459,7 +597,7 @@
       const row = document.querySelector(`.ex[data-ex="${ex0.id}"] .set[data-i="2"]`); row.querySelector('[data-f="w"]').value = w; row.querySelector('[data-f="r"]').value = rr; row.querySelector('.chk').click();
       return;
     }
-    if (kind === 'gate') { UI.tab = 'system'; render(); await sl(300); gateCleared(BUILD_CFG.GATES[2], BUILD_CFG.GATE_XP); return; }
+    if (kind === 'gate') { const n = Math.round(+Q.get('n') || 3), gg = BUILD_CFG.GATES.find(x => x.n === n) || BUILD_CFG.GATES[2]; UI.tab = 'system'; render(); await sl(300); gateCleared(gg, BUILD_CFG.GATE_XP); return; }
     if (kind === 'quest') { primeToday(3); UI.tab = 'train'; render(); scrollToEl(document.querySelector('.bxq'), 70); return; }
     if (kind === 'weak') { UI.tab = 'system'; render(); scrollToEl(document.querySelector('.bx-weak'), 70); if (Q.get('popup') !== '0') { await sl(300); weakPopup(bxWeak(T, bxCtx())); } return; }
     if (kind === 'body') { primeToday(3); UI.tab = 'system'; render(); scrollToEl(document.getElementById(Q.get('at') || 'bx-body'), 70); return; }

@@ -135,3 +135,48 @@ main>.sys.bxq{margin:0 0 12px}
 .xp-gate .gt-fl{position:absolute;inset:0;z-index:4;background:#fff;opacity:0;pointer-events:none}
 .xp-gate.final .r3,.xp-gate.final .gt-fl{opacity:0}
 @media (prefers-reduced-motion:reduce){.xp-pop,.xp-banner .sys,.xp-gate *{transition:none!important}}
+
+/* ===== v25 gate demo: GATE CLEARED v2 (doors, seam, lightning, rays) ===== */
+.xp-gate.gx2{padding:0;background:#030208}
+.xp-gate.gx2>*{position:absolute;z-index:auto}
+.xp-gate.gx2 .gx-shake{position:absolute;inset:0;overflow:hidden;will-change:transform}
+.xp-gate.gx2 .gx-core{position:absolute;left:50%;top:46%;width:120vmax;height:120vmax;margin:0;transform:translate(-50%,-50%);z-index:0;background:radial-gradient(circle,rgba(124,58,237,.34) 0,rgba(76,29,149,.14) 22%,rgba(0,0,0,0) 46%);pointer-events:none}
+.xp-gate.gx2 .gx-door{position:absolute;top:0;bottom:0;width:50.2%;z-index:2;background-color:#08051a;background-image:var(--rune),linear-gradient(180deg,#0d0824 0,#070414 55%,#0a0620 100%);background-size:90px 156px,100% 100%;will-change:transform;box-shadow:inset 0 0 60px rgba(0,0,0,.8)}
+.xp-gate.gx2 .gx-door.l{left:0;box-shadow:inset -26px 0 40px -18px rgba(167,139,250,.55),inset 0 0 60px rgba(0,0,0,.8)}
+.xp-gate.gx2 .gx-door.r{right:0;background-position:right top,0 0;box-shadow:inset 26px 0 40px -18px rgba(167,139,250,.55),inset 0 0 60px rgba(0,0,0,.8)}
+.xp-gate.gx2 .gx-door::before{content:"";position:absolute;inset:14px;border:1px solid rgba(183,156,255,.16);pointer-events:none}
+.xp-gate.gx2 .gx-door::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.55),rgba(0,0,0,0) 35%,rgba(0,0,0,0) 70%,rgba(40,16,90,.25));pointer-events:none}
+.xp-gate.gx2 .gx-door.r::after{background:linear-gradient(270deg,rgba(0,0,0,.55),rgba(0,0,0,0) 35%,rgba(0,0,0,0) 70%,rgba(40,16,90,.25))}
+.xp-gate.gx2 .gx-edge{position:absolute;top:0;bottom:0;width:3px;background:linear-gradient(180deg,rgba(183,156,255,.25),#fff 50%,rgba(183,156,255,.25));box-shadow:0 0 12px #cdb6ff,0 0 28px #7C3AED,0 0 56px rgba(124,58,237,.8);opacity:.35}
+.xp-gate.gx2 .gx-door.l .gx-edge{right:-1px}.xp-gate.gx2 .gx-door.r .gx-edge{left:-1px}
+.xp-gate.gx2 .gx-seam{position:absolute;left:50%;top:0;bottom:0;width:3px;z-index:3;transform:translateX(-50%);transform-origin:50% 50%;background:linear-gradient(180deg,rgba(205,182,255,.55),#fff 22%,#fff 78%,rgba(205,182,255,.55));box-shadow:0 0 10px #fff,0 0 26px #cdb6ff,0 0 60px #7C3AED;pointer-events:none}
+.xp-gate.gx2 canvas.gx-cv{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
+.xp-gate.gx2 .gx-stage{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 22px;pointer-events:none}
+.xp-gate.gx2 .gx-stage .gt-claim{pointer-events:none}
+.xp-gate.gx2.final .gx-stage .gt-claim{pointer-events:auto}
+.xp-gate.gx2 .gt-top{position:relative;font:800 24px/1.2 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.22em;padding-left:.22em;color:#fff;text-shadow:0 0 12px #cdb6ff,0 0 30px #7C3AED;white-space:nowrap;text-align:center;overflow:visible}
+.xp-gate.gx2 .gx-gh{position:absolute;left:0;right:0;top:0;opacity:0;pointer-events:none}
+.xp-gate.gx2 .gx-gh.a{color:#c4b5fd;text-shadow:0 0 8px #7C3AED}
+.xp-gate.gx2 .gx-gh.b{color:#fff;text-shadow:0 0 8px #fff}
+.xp-gate.gx2 .gx-scanl{position:absolute;left:-8%;right:-8%;top:0;height:100%;background:linear-gradient(180deg,rgba(255,255,255,0) 42%,rgba(255,255,255,.55) 50%,rgba(205,182,255,.35) 54%,rgba(255,255,255,0) 60%);mix-blend-mode:screen;opacity:0;pointer-events:none}
+.xp-gate.gx2 .gx-sub{margin-top:10px;font-size:12px;font-weight:700;letter-spacing:.18em;color:#a9c8ff;text-shadow:0 0 8px rgba(120,190,255,.7);text-align:center}
+.xp-gate.gx2 .gx-badge{position:relative;width:176px;height:194px;margin:26px 0 6px;display:grid;place-items:center}
+.xp-gate.gx2 .gx-hex{position:relative;width:176px;height:194px;display:grid;place-items:center;align-content:center;gap:6px;filter:drop-shadow(0 0 18px rgba(124,58,237,.85))}
+.xp-gate.gx2 .gx-hex svg{position:absolute;inset:0;width:100%;height:100%}
+.xp-gate.gx2 .gx-hex small{position:relative;font-size:10px;letter-spacing:.3em;padding-left:.3em;color:#cdb6ff}
+.xp-gate.gx2 .gx-hex b{position:relative;font:34px/1 var(--disp);letter-spacing:.04em;color:#fff;text-align:center;max-width:130px;text-shadow:0 0 14px #cdb6ff,0 0 34px #7C3AED}
+.xp-gate.gx2 .gx-shock{position:absolute;left:50%;top:50%;width:176px;height:176px;border-radius:50%;border:2px solid rgba(233,224,255,.9);box-shadow:0 0 18px #a78bfa,inset 0 0 18px rgba(167,139,250,.6);opacity:0;pointer-events:none}
+.xp-gate.gx2 .gx-shock.s2{border-width:1px;border-color:rgba(183,156,255,.7)}
+.xp-gate.gx2 .gx-xp{margin-top:12px;font:44px/1 var(--disp);letter-spacing:.04em;color:#e9e0ff;text-shadow:0 0 14px #a78bfa,0 0 30px #7C3AED;font-variant-numeric:tabular-nums}
+.xp-gate.gx2 .gt-claim{margin-top:26px;width:100%;max-width:280px;min-height:50px}
+.xp-gate.gx2 .gt-fl{position:absolute;inset:0;z-index:6;background:radial-gradient(circle at 50% 46%,#fff,rgba(205,182,255,.85) 60%);opacity:0;pointer-events:none}
+/* final state (after intro or skip) */
+.xp-gate.gx2.final .gx-door.l{transform:translateX(-101%)}
+.xp-gate.gx2.final .gx-door.r{transform:translateX(101%)}
+.xp-gate.gx2.final .gx-seam{opacity:0}
+.xp-gate.gx2.final .gx-gh,.xp-gate.gx2.final .gx-scanl,.xp-gate.gx2.final .gx-shock,.xp-gate.gx2.final .gt-fl{opacity:0}
+.xp-gate.gx2.final .gx-shake{transform:none}
+.xp-gate.gx2.final .gt-top,.xp-gate.gx2.final .gx-sub,.xp-gate.gx2.final .gx-hex,.xp-gate.gx2.final .gx-xp,.xp-gate.gx2.final .gt-claim{opacity:1;transform:none}
+.xp-gate.gx2.rm canvas.gx-cv{display:none}
+@media (max-height:700px){.xp-gate.gx2 .gx-badge{width:150px;height:166px;margin:16px 0 4px}.xp-gate.gx2 .gx-hex{width:150px;height:166px}.xp-gate.gx2 .gx-hex b{font-size:28px}.xp-gate.gx2 .gt-claim{margin-top:16px}}
+@media (max-width:350px){.xp-gate.gx2 .gt-top{font-size:20px;letter-spacing:.16em}}
