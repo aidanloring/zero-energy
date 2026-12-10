@@ -1,7 +1,7 @@
 {
   "name": "ZERO ENERGY — Strength Log",
   "short_name": "ZERO",
-  "description": "Demo workout log: 4-day beginner split, nutrition (protein and calories), PR charts. Data stays on this device.",
+  "description": "Workout log: PPLUL cycle, nutrition (protein and calories with earned workout calories), PR charts. Data stays on this device.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
