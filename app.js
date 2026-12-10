@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v26';
+const APP_VERSION = 'v27';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -175,7 +175,7 @@ const CYCLE = ['pplulPush', 'pplulPull', 'pplulLegs', 'rest', 'pplulUpper', 'ppl
 const exById = id => { for (const b of BLOCK_IDS) for (const sid of Object.keys(BLOCKS[b])) { const e = BLOCKS[b][sid].find(x => x.id === id); if (e) return e; } return null; };
 const PPLUL = {
   pplulPush: { name: 'Push', time: '~55 min', focus: 'Chest, shoulders, triceps. Press heavy first.', motto: 'Push the floor away.',
-    pick: [['bench', { main: 1 }], ['incline'], ['sdp'], ['lateral'], ['pushdown'], ['ohtri']] },
+    pick: [['bench', { main: 1 }], ['incline'], ['sdp'], ['lateral', { name: 'Cable Lateral Raise', sets: rep(3, 12, 12), target: '3×12' }],   /* v27: display name only; lift id 'lateral' kept so PR history carries over */ ['pushdown'], ['ohtri']] },
   pplulPull: { name: 'Pull', time: '~55 min', focus: 'Back, rear delts, biceps. Chest to the bar.', motto: 'Pull yourself up. Nobody else will.',
     pick: [['pullup', { main: 1 }], ['cablerow'], ['latpd'], ['dbrow'], ['reardelt'], ['curl']] },
   pplulLegs: { name: 'Legs', time: '~55 min', focus: 'Squat, press, and curl. Quads, hams, calves.', motto: 'Legs are the engine.',
@@ -245,7 +245,7 @@ function emptyState() {
   return { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL, proteinGoal: GOAL_P, quickAdds: [], qaDismissed: [], cyc: { pos: 0, rests: [] }, wk: {}, pplul: pplulFresh() };
 }
 function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) { qaEnsure(); migratePplul(); return; } } } catch (e) { }
+  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) { qaEnsure(); migratePplul(); repairCycleV27(); return; } } } catch (e) { }
   S = emptyState(); cycEnsure(); save();
 }
 const UI = { tab: 'train', view: null, lift: 'bench', swapSel: {}, confirm: null, pickStart: false, qaForm: null, qaMenu: null, qaDel: null, qaHold: false, wk: { type: 'lift', int: 'moderate', min: 45 } };
@@ -331,7 +331,46 @@ function schedFor(k) {   /* from migration on, only today has a scheduled day: w
   const id = CYCLE[cycPos()];
   return id === 'rest' ? null : id;
 }
-const sessionFor = k => (S.logs[k] && S.logs[k].w) || schedFor(k);
+const isCycSid = w => !!(w && SESSIONS[w] && SESSIONS[w].cyc);
+/* v27: from the PPLUL start on, TODAY is always whatever is next in the cycle. A log for today that belongs to the OLD weekday plan
+   (e.g. Thursday's "Lower A" / Tuesday's "Upper A", started before v26 or by old cached code) no longer decides what today shows. */
+function liveLogSid(k) {
+  const log = S.logs[k], parked = S.pplul && S.pplul.parked && S.pplul.parked[k];
+  if (log && log.w && (k !== today() || k < pplulFrom() || isCycSid(log.w))) return log.w;   /* only TODAY ignores an old-plan log; past days keep their logged session */
+  if (k !== today() && k >= pplulFrom() && parked && isCycSid(parked.w)) return parked.w;   /* a past day whose cycle session was displaced by an old-plan log */
+  return null;
+}
+const sessionFor = k => liveLogSid(k) || schedFor(k);
+/* the log that belongs to the session shown for day k (null if the stored log is an old-plan log that was displaced) */
+function dayLog(k, sid) {
+  sid = sid || sessionFor(k);
+  const log = S.logs[k];
+  if (log && (!sid || log.w === sid || k < pplulFrom())) return log;
+  const pk = S.pplul && S.pplul.parked && S.pplul.parked[k];
+  if (pk && sid && pk.w === sid) return pk;
+  return null;
+}
+const isOldPlanLog = l => !!(l && l.w && !isCycSid(l.w));
+function cycleAdvances() {   /* every recorded cycle advance since v26: finished cycle lifts (log.cyc) + completed rest days */
+  const out = [];
+  for (const d of Object.keys(S.logs || {})) { const l = S.logs[d]; if (l && l.cyc) out.push({ d, kind: 'lift', w: l.w }); }
+  const pk = (S.pplul && S.pplul.parked) || {};
+  for (const d of Object.keys(pk)) { const l = pk[d]; if (l && l.cyc && !out.some(o => o.d === d)) out.push({ d, kind: 'lift', w: l.w, parked: 1 }); }
+  for (const r of ((S.cyc && S.cyc.rests) || [])) out.push({ d: r.d, kind: 'rest' });
+  return out.sort((a, b) => a.d < b.d ? -1 : 1);
+}
+function repairCycleV27() {   /* one-time, idempotent: never completed a PPLUL day -> cycle back to Push. Never drops data. */
+  if (!S || typeof S !== 'object') return;
+  cycEnsure();
+  if (!S.pplul || typeof S.pplul !== 'object') return;   /* migratePplul runs first and creates it */
+  if (S.pplul.repair27 && typeof S.pplul.repair27 === 'object') return;
+  const adv = cycleAdvances(), T = today(), before = S.cyc.pos;
+  const rep = { v: 1, on: T, posBefore: before, advances: adv.length, reset: false };
+  if (!adv.length) { S.cyc.pos = 0; rep.reset = before !== 0; }
+  else rep.keptPos = before;
+  S.pplul.repair27 = rep;
+  try { save(); } catch (e) { }
+}
 const isGame = k => S.games.includes(k);
 function swapOptions(from) {
   const T = today(), out = [];
@@ -364,10 +403,11 @@ const e1 = (lid, w, r, d) => {
   return r === 1 ? load : load * (1 + r / 30);
 };
 const liftId = (log, ex) => ex.variants ? ((log.variants && log.variants[ex.id]) || S.lastVariant[ex.id] || ex.variants[0].id) : ex.id;
+const logsOn = d => [S.logs[d], ...parkedLogs(d)].filter(Boolean);   /* v27: + old-plan logs parked by the PPLUL switch */
 function computeStats() {
   const by = {}; const dates = Object.keys(S.logs).sort();
-  dates.forEach(d => {
-    const log = S.logs[d], sess = sessOf(log); if (!sess) return;
+  dates.forEach(d => logsOn(d).forEach(log => {
+    const sess = sessOf(log); if (!sess) return;
     sess.ex.forEach(ex => {
       const sets = (log.sets[ex.id] || []).filter(s => s.done); if (!sets.length) return;
       const lid = liftId(log, ex); if (!isTracked(lid)) return;
@@ -375,7 +415,7 @@ function computeStats() {
       sets.forEach(s => { const e = e1(lid, num(s.w), num(s.r), d); if (!best || e > best.e) best = { e, w: num(s.w), r: num(s.r) }; });
       if (best) (by[lid] = by[lid] || []).push({ d, ...best, pr: false });
     });
-  });
+  }));
   const prs = [];
   Object.keys(by).forEach(lid => { let mx = 0; by[lid].forEach((s, i) => { if (LIFTS[lid].prs && i > 0 && s.e > mx + 0.01) { s.pr = true; prs.push({ lid, ...s }); } mx = Math.max(mx, s.e); }); });
   prs.sort((a, b) => a.d < b.d ? 1 : -1);
@@ -391,7 +431,7 @@ function streakInfo() {
   const first = Object.keys(S.logs).sort()[0]; if (!first) return { cur: 0, best: 0 };
   for (let d = first; d <= T; d = addDays(d, 1)) {
     const l = S.logs[d], sched = sessionFor(d);
-    if (l && l.done) run++;
+    if ((l && l.done) || (typeof parkedLogs === 'function' && parkedLogs(d).some(x => x && x.done))) run++;
     else if (sched && d < T) run = 0;
     best = Math.max(best, run);
   }
@@ -399,8 +439,8 @@ function streakInfo() {
 }
 const lastSession = (lid, before) => {
   const ds = Object.keys(S.logs).filter(d => d < before).sort().reverse();
-  for (const d of ds) {
-    const log = S.logs[d], sess = sessOf(log); if (!sess) continue;
+  for (const d of ds) for (const log of logsOn(d)) {
+    const sess = sessOf(log); if (!sess) continue;
     for (const ex of sess.ex) if (liftId(log, ex) === lid) { const sets = (log.sets[ex.id] || []).filter(s => s.done); if (sets.length) return { d, sets }; }
   }
   return null;
@@ -533,7 +573,7 @@ function viewTrain() {
       ${!game && nxtS ? `<div class="next"><span>NEXT UP</span><b>${nxtS.name}</b><small>Day ${((pos + 1) % 7) + 1} of 7 · after this rest day</small></div>` : ''}
       <button class="btn ghost" data-startpick>Train anyway</button>${UI.pickStart ? `<div class="pick">${Object.values(SESSIONS).filter(s => s.cyc).map(s => `<button class="btn" data-start="${s.id}">${s.name}</button>`).join('')}</div>` : ''}</section>`;
   } else {
-    const log = S.logs[v] || { w: sid, blk: sess.blk, sets: {}, variants: {} };
+    const log = dayLog(v, sid) || { w: sid, blk: sess.blk, sets: {}, variants: {} };
     const total = sess.ex.reduce((a, e) => a + e.sets.length, 0);
     const doneSets = sess.ex.reduce((a, e) => a + (log.sets[e.id] || []).filter(s => s.done).length, 0);
     const vol = volumeOf(log);
@@ -1041,7 +1081,17 @@ function renderScan() {
 }
 
 /* ---------- events ---------- */
-function ensureLog(date, sid) { if (!S.logs[date]) S.logs[date] = { w: sid, blk: blockOf(date), sets: {}, variants: {}, done: false }; return S.logs[date]; }
+function ensureLog(date, sid) {
+  if (date >= pplulFrom() && isCycSid(sid) && isOldPlanLog(S.logs[date])) parkOldPlanLog(date);   /* keep the old-plan log (sets, XP) aside instead of overwriting it */
+  if (!S.logs[date]) S.logs[date] = { w: sid, blk: blockOf(date), sets: {}, variants: {}, done: false }; return S.logs[date];
+}
+function parkOldPlanLog(date) {
+  if (!S.pplul || typeof S.pplul !== 'object') return;
+  const pk = S.pplul.parked = S.pplul.parked || {};
+  if (!pk[date]) pk[date] = S.logs[date];
+  else { const arr = S.pplul.parkedMore = S.pplul.parkedMore || []; arr.push({ d: date, log: S.logs[date] }); }
+  delete S.logs[date];
+}
 function readRow(row) { const g = f => { const e = $(`[data-f="${f}"]`, row); return e ? e.value.trim() : null; }; return { w: g('w'), r: g('r') }; }
 main.addEventListener('change', e => {
   const inp = e.target.closest('[data-hero-file]'); if (!inp || !inp.files || !inp.files[0]) return;
@@ -1074,11 +1124,11 @@ main.addEventListener('click', e => {
   if (t.matches('[data-add]')) { const id = t.closest('.ex').dataset.ex, log = ensureLog(UI.view, sessionFor(UI.view)), ex = sessOf(log).ex.find(x => x.id === id), arr = log.sets[id] = log.sets[id] || []; while (arr.length < ex.sets.length) arr.push({ w: '', r: '', done: false }); arr.push({ w: '', r: '', done: false }); save(); return render(); }
   if (t.dataset.variant) { const id = t.closest('.ex').dataset.ex, log = ensureLog(UI.view, sessionFor(UI.view)); log.variants = log.variants || {}; log.variants[id] = t.dataset.variant; S.lastVariant[id] = t.dataset.variant; save(); return render(); }
   if (t.matches('[data-finish]')) {
-    const log = S.logs[UI.view]; const n = log ? volumeOf(log).sets : 0;
+    const log = dayLog(UI.view); const n = log ? volumeOf(log).sets : 0;
     if (!n) return toast('Log at least one set first.');
     log.done = true; log.t = new Date().toISOString(); cycFinish(log); save(); render(); window.scrollTo(0, 0); toast(`Session complete. Next: ${cycName(CYCLE[cycPos()])}.`, 'good'); sysAfterFinish(); return;
   }
-  if (t.matches('[data-reopen]')) { S.logs[UI.view].done = false; cycUnfinish(S.logs[UI.view]); save(); return render(); }
+  if (t.matches('[data-reopen]')) { const lg = dayLog(UI.view) || S.logs[UI.view]; lg.done = false; cycUnfinish(lg); save(); return render(); }
   if (t.dataset.lift) { UI.lift = t.dataset.lift; return render(); }
   if (t.dataset.cycRest != null) { if (cycCompleteRest()) { save(); render(); window.scrollTo(0, 0); return toast(`Rest day complete. Next: ${cycName(CYCLE[cycPos()])}.`, 'good'); } return; }
   if (t.dataset.wkType) { UI.wk.type = t.dataset.wkType; return render(); }

@@ -51,12 +51,23 @@ const sysLevelOf = x => { let n = 1; while (n < SYS.LV_MAX && sysCum(n + 1) <= x
 const sysRankOf = lv => { let r = 'E'; SYS.RANKS.forEach(([k, m]) => { if (lv >= m) r = k; }); return r; };
 const sysRankIdx = r => SYS.RANKS.findIndex(x => x[0] === r);
 /* v26: the cap IS the day's limit = base + earned workout calories (no grace). Days before the v26 migration keep their old goal + 10%. */
-const sysCap = d => { d = d || today(); return isLegacyDay(d) ? Math.round(((S.pplul && S.pplul.kcal > 0) ? S.pplul.kcal : GOAL_KCAL) * SYS.KCAL_OVER) : kcalGoal(d); };
+const legacyDay = d => typeof isLegacyDay === 'function' && isLegacyDay(d);   /* v27: safe if an old cached app.js lacks it */
+const sysCap = d => { d = d || today(); return legacyDay(d) ? Math.round(((S.pplul && S.pplul.kcal > 0) ? S.pplul.kcal : GOAL_KCAL) * SYS.KCAL_OVER) : kcalGoal(d); };
 const sysFmt = n => Math.round(n).toLocaleString('en-US');
 
 /* Per-day lifting XP inputs */
-function sysDayLift(d, prsByDay, cid) {
-  const log = S.logs[d]; if (!log) return null;
+function parkedLogs(d) {
+  const p = S && S.pplul; if (!p) return [];
+  const out = []; if (p.parked && p.parked[d]) out.push(p.parked[d]);
+  if (Array.isArray(p.parkedMore)) for (const x of p.parkedMore) if (x && x.d === d && x.log) out.push(x.log);
+  return out;
+}
+function parkedLift(d, prsByDay, cid) { let r = null; for (const l of parkedLogs(d)) { const x = liftOfLog(l, d, prsByDay, cid); if (x) r = r ? mergeLift(r, x) : x; } return r; }
+function mergeLift(a, b) { return { sets: a.sets + b.sets, main: a.main + b.main, cb: a.cb + b.cb, prs: a.prs, done: Math.max(a.done, b.done) }; }
+function sysDayLift(d, prsByDay, cid) { const log = S.logs[d]; if (!log) return null; return liftOfLog(log, d, prsByDay, cid); }
+function liftOfLog(log, d, prsByDay, cid) {
+  prsByDay = prsByDay || {};
+  if (!log) return null;
   const sess = sessOf(log); if (!sess) return null;
   let sets = 0, main = 0, cb = 0;
   sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => {
@@ -85,7 +96,8 @@ function sysXP(upTo) {
   for (let d = keys[0]; d <= end; d = addDays(d, 1)) {
     const cls = sysClassOn(d);
     const day = { photo: ci.includes(d) ? SYS.PHOTO : 0, lift: 0, mult: 1, sets: 0, main: 0, prs: 0, done: 0, protein: 0, pen: 0, kcal: 0, cb: 0, cls: cls.id, pcap: sysPenOf(d) };
-    const L = sysDayLift(d, prsByDay, cls.id), l = S.logs[d], sched = sessionFor(d);
+    let L = sysDayLift(d, prsByDay, cls.id); const l = S.logs[d], sched = sessionFor(d);
+    const PL = typeof parkedLift === 'function' ? parkedLift(d, prsByDay, cls.id) : null; if (PL) L = L ? mergeLift(L, PL) : PL;   /* v27: an old-plan log parked for this day still earns its XP */
     if (L) {
       day.mult = sysMultOf(run, cls);
       Object.assign(day, L);
@@ -95,8 +107,8 @@ function sysXP(upTo) {
       day.lift = Math.round((day.base + day.cb) * day.mult);  /* class bonus first, THEN streak multiplier */
       day.run = run;
     }
-    if (l && l.done) run++; else if (sched && d < T) run = 0;
-    if (S.protein && S.protein[d] && proteinOf(d) >= proteinGoalOn(d)) day.protein = SYS.PROTEIN;
+    if ((l && l.done) || (typeof parkedLogs === 'function' ? parkedLogs(d) : []).some(x => x && x.done)) run++; else if (sched && d < T) run = 0;
+    if (S.protein && S.protein[d] && proteinOf(d) >= (typeof proteinGoalOn === 'function' ? proteinGoalOn(d) : proteinGoal())) day.protein = SYS.PROTEIN;
     total += day.lift + day.protein + day.photo;
     day.kcal = kcalOf(d);
     const cap = sysCap(d);   /* that day's own limit (base + earned) */
@@ -121,14 +133,14 @@ function sysStats(end) {
   const best = g => Object.entries(STAT_GROUPS[g] || { [g]: 1 }).reduce((m, [lid, k]) => Math.max(m, bestOne(lid) * k), 0);
   let sets = 0, reps = 0, vol = 0, done = 0, sched = 0;
   const ds = Object.keys(S.logs).filter(d => d <= end).sort();
-  ds.forEach(d => {
-    const log = S.logs[d], sess = sessOf(log); if (!sess) return;
+  ds.forEach(d => (typeof logsOn === 'function' ? logsOn(d) : [S.logs[d]].filter(Boolean)).forEach(log => {
+    const sess = sessOf(log); if (!sess) return;
     sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => {
       if (!s || !s.done) return; sets++;
       const r = num(s.r) || 0; reps += ex.kind === 't' ? Math.round(r / 3) : r;
       if (ex.kind === 'wr') vol += (num(s.w) || 0) * r;
     }));
-  });
+  }));
   if (ds.length) {
     const from = [ds[0], addDays(end, -55)].sort()[1];
     for (let d = from; d <= end; d = addDays(d, 1)) {
@@ -187,7 +199,7 @@ function sysQuest(x) {
       <p class="src">Protein bonus and the daily calorie cap still count today.</p>
       ${pItem}${kItem}</section>`;
   }
-  const sess = sessOn(T, sid), log = S.logs[T] || { sets: {} };
+  const sess = sessOn(T, sid), log = (typeof dayLog === 'function' ? dayLog(T, sid) : S.logs[T]) || { sets: {} };
   const tot = sess.ex.reduce((a, e) => a + e.sets.length, 0);
   const done = sess.ex.reduce((a, e) => a + (log.sets[e.id] || []).filter(s => s && s.done).length, 0);
   const cleared = log.done;

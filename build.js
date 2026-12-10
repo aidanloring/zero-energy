@@ -145,19 +145,30 @@ function bxBwDrop(d) {
 
 /* ---------- context: one pass over the log ---------- */
 /* hist[lid] = [{d, ex, sets:[{...set, i, plan}]}] chronological, done sets only */
+function bxAddLifts(ent, log, sess, hist) {
+  const d = ent.d;
+  sess.ex.forEach(ex => {
+    const lid = liftId(log, ex);
+    const sets = (log.sets[ex.id] || []).map((s, i) => s && s.done ? { ...s, w: num(s.w), r: num(s.r), i, plan: i < ex.sets.length } : null).filter(Boolean);
+    const e = { d, ex, lid, sets };
+    ent.lifts.push(e);
+    if (sets.length) (hist[lid] = hist[lid] || []).push(e);
+  });
+}
 function bxCtx() {
   const days = Object.keys(S.logs).sort(), hist = {}, byDay = {};
   days.forEach(d => {
     const log = S.logs[d], sess = sessOf(log); if (!sess) return;
     const ent = byDay[d] = { d, log, sess, lifts: [] };
-    sess.ex.forEach(ex => {
-      const lid = liftId(log, ex);
-      const sets = (log.sets[ex.id] || []).map((s, i) => s && s.done ? { ...s, w: num(s.w), r: num(s.r), i, plan: i < ex.sets.length } : null).filter(Boolean);
-      const e = { d, ex, lid, sets };
-      ent.lifts.push(e);
-      if (sets.length) (hist[lid] = hist[lid] || []).push(e);
-    });
+    bxAddLifts(ent, log, sess, hist);
   });
+  /* v27: old-plan logs parked by the PPLUL switch still count toward build history */
+  if (S.pplul && (S.pplul.parked || S.pplul.parkedMore)) {
+    const pd = new Set([...Object.keys(S.pplul.parked || {}), ...((S.pplul.parkedMore || []).map(x => x.d))]);
+    for (const d of [...pd].sort()) {
+      for (const log of (typeof parkedLogs === 'function' ? parkedLogs(d) : [])) { const sess = sessOf(log); if (!sess) continue; const ent = byDay[d] || (byDay[d] = { d, log, sess, lifts: [] }); bxAddLifts(ent, log, sess, hist); }
+    }
+  }
   const ctx = { days, hist, byDay, day: {}, gates: {}, groupAward: {} };
   bxGates(ctx); bxGroups(ctx);
   return ctx;
@@ -284,7 +295,7 @@ function bxQuestPick(d, sess) {
 /* returns [{id,label,auto,done,why}] */
 function bxQuests(d, ctx, liftRes) {
   const sid = sessionFor(d); if (!sid) return [];
-  const log = S.logs[d], sess = log ? sessOf(log) : sessOn(d, sid);
+  const log = typeof dayLog === 'function' ? dayLog(d, sid) : S.logs[d], sess = log ? sessOf(log) : sessOn(d, sid);
   const qc = (bxState().qc[d]) || [];
   const sets = log ? sess.ex.flatMap(ex => (log.sets[ex.id] || []).filter(s => s && s.done).map(s => ({ s, ex }))) : [];
   return bxQuestPick(d, sess).map(q => {
