@@ -1,13 +1,49 @@
 'use strict';
-/* ZERO ENERGY — demo workout log. Plain JS, localStorage only. */
+/* ZERO ENERGY — workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v25';
+const APP_VERSION = 'v26';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
-const GOAL_P = 190, GOAL_KCAL = 2900, START_BW = 188;
+const GOAL_P = 180, GOAL_KCAL = 2300, START_BW = 188;   /* v26: base 2,300 kcal; protein target 180–190 g (low end = goal) */
+const PROT_SPAN = 10;
 const parseGoal = v => { const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '').replace(/\s/g, '')); return isFinite(n) ? Math.round(n) : null; };
-const kcalGoal = () => (S && S.kcalGoal > 0) ? S.kcalGoal : GOAL_KCAL;
+/* ---------- calorie limit = base + earned (75% of estimated workout burn) ---------- */
+const WK_PCT = 0.75;
+const WK_TYPES = [
+  { id: 'lift', name: 'Lifting', sub: '~60 min', burn: [200, 300, 400] },
+  { id: 'prac', name: 'Basketball practice', sub: '70 min', burn: [400, 600, 800] },
+  { id: 'game', name: 'Basketball game', sub: 'game day', burn: [500, 700, 900] },
+  { id: 'cardio', name: 'Cardio / conditioning', sub: '~30 min', burn: [150, 250, 400] },
+  { id: 'pbw', name: 'Personal basketball workout', sub: 'custom minutes', perMin: [5, 8, 11] }
+];
+const WK_INTS = ['light', 'moderate', 'intense'];
+const wkType = id => WK_TYPES.find(t => t.id === id);
+const wkBurn = (type, int, min) => { const t = wkType(type), i = WK_INTS.indexOf(int); if (!t || i < 0) return 0; return t.perMin ? Math.round(t.perMin[i] * (+min || 0)) : t.burn[i]; };
+const wkEarn = burn => Math.round(burn * WK_PCT);
+const wkOf = d => (S && S.wk && Array.isArray(S.wk[d])) ? S.wk[d] : [];
+const earnedOf = d => wkOf(d).reduce((a, w) => a + wkEarn(w.burn || 0), 0);
+const kcalBase = () => (S && S.kcalGoal > 0) ? S.kcalGoal : GOAL_KCAL;
+const kcalGoal = d => kcalBase() + earnedOf(d || today());   /* the day's limit: base + earned */
+/* ---------- v26 migration: weekday plan + 2,900 kcal goal -> PPLUL cycle + base 2,300 + earned ----------
+   Days before S.pplul.from keep their OLD rules (old weekday schedule for streaks, old +10% calorie cap, old protein goal),
+   so every past XP / level / streak number is unchanged. From the first v26 load on, the new rules apply. */
+const pplulFresh = () => ({ v: 1, from: '0000-00-00', kcal: GOAL_KCAL, protein: GOAL_P });
+const pplulFrom = () => (S && S.pplul && typeof S.pplul.from === 'string') ? S.pplul.from : '0000-00-00';
+const isLegacyDay = d => d < pplulFrom();
+const proteinGoalOn = d => isLegacyDay(d) ? ((S.pplul && S.pplul.protein > 0) ? S.pplul.protein : GOAL_P) : proteinGoal();
+function migratePplul() {   /* idempotent; mutates in place; never removes a field */
+  if (!S || typeof S !== 'object') return;
+  cycEnsure();
+  if (!S.pplul || typeof S.pplul !== 'object' || typeof S.pplul.from !== 'string') {
+    const oldK = S.kcalGoal > 0 ? S.kcalGoal : 2900, oldP = S.proteinGoal > 0 ? S.proteinGoal : 190;
+    S.pplul = { v: 1, from: today(), kcal: oldK, protein: oldP, cycleStart: 'pplulPush' };
+    S.kcalGoal = GOAL_KCAL; S.proteinGoal = GOAL_P;   /* Aidan's new base + protein minimum; still editable in Settings */
+    S.cyc = { pos: 0, rests: [] };                     /* new cycle starts at Push */
+    try { save(); } catch (e) { }
+  }
+}
+const cycEnsure = () => { if (!S) return; if (!S.cyc || !Number.isInteger(S.cyc.pos)) S.cyc = { pos: 0, rests: [] }; if (!Array.isArray(S.cyc.rests)) S.cyc.rests = []; if (!S.wk || typeof S.wk !== 'object') S.wk = {}; };
 const proteinGoal = () => (S && S.proteinGoal > 0) ? S.proteinGoal : GOAL_P;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -131,6 +167,54 @@ Object.keys(SESSIONS).forEach(sid => {
   const i = SESSIONS.upperSize.ex.findIndex(e => e.id === 'lateral');
   if (i >= 0) BLOCKS[b].upperSize[i].target = '3×15';
 });
+
+/* ---------- PPLUL rolling cycle (v26) ----------
+   Push, Pull, Legs, Rest, Upper, Lower, Rest, then repeat. Not tied to weekdays: the cycle advances when a day is completed.
+   Every exercise reuses an existing lift id (same PR history / XP / muscle-group mapping). Old Upper A/B + Lower A/B stay only for sample history. */
+const CYCLE = ['pplulPush', 'pplulPull', 'pplulLegs', 'rest', 'pplulUpper', 'pplulLower', 'rest'];
+const exById = id => { for (const b of BLOCK_IDS) for (const sid of Object.keys(BLOCKS[b])) { const e = BLOCKS[b][sid].find(x => x.id === id); if (e) return e; } return null; };
+const PPLUL = {
+  pplulPush: { name: 'Push', time: '~55 min', focus: 'Chest, shoulders, triceps. Press heavy first.', motto: 'Push the floor away.',
+    pick: [['bench', { main: 1 }], ['incline'], ['sdp'], ['lateral'], ['pushdown'], ['ohtri']] },
+  pplulPull: { name: 'Pull', time: '~55 min', focus: 'Back, rear delts, biceps. Chest to the bar.', motto: 'Pull yourself up. Nobody else will.',
+    pick: [['pullup', { main: 1 }], ['cablerow'], ['latpd'], ['dbrow'], ['reardelt'], ['curl']] },
+  pplulLegs: { name: 'Legs', time: '~55 min', focus: 'Squat, press, and curl. Quads, hams, calves.', motto: 'Legs are the engine.',
+    pick: [['squat', { main: 1 }], ['legpress'], ['rdl'], ['legcurl'], ['legext'], ['calf']] },
+  pplulUpper: { name: 'Upper', time: '~50 min', focus: 'Volume for the whole upper body. Build the armor.', motto: 'Quiet work. Loud numbers.',
+    pick: [['dbbench', { main: 1 }], ['csrow'], ['smp'], ['cgpd'], ['dblat'], ['hammer']] },
+  pplulLower: { name: 'Lower', time: '~50 min', focus: 'Hinge, single-leg work, and a stable core.', motto: 'Speed is a stat. Train it.',
+    pick: [['trapbar', { main: 1 }], ['bulg'], ['hipthrust'], ['slegcurl'], ['scalf'], ['hkr']] }
+};
+Object.keys(PPLUL).forEach(sid => {
+  const m = PPLUL[sid];
+  const list = m.pick.map(([id, o]) => { const e = exById(id); if (!e) throw new Error('PPLUL: unknown exercise ' + id); return { ...e, ...(o || {}) }; });
+  SESSIONS[sid] = { id: sid, name: m.name, when: 'Any time', tod: 'Next up', time: m.time, focus: m.focus, motto: m.motto, ex: list, cyc: 1 };
+  BLOCK_IDS.forEach(b => { BLOCKS[b][sid] = list; });
+});
+const cycPos = () => (S && S.cyc && Number.isInteger(S.cyc.pos)) ? ((S.cyc.pos % 7) + 7) % 7 : 0;
+const cycName = id => id === 'rest' ? 'Rest day' : SESSIONS[id].name;
+function cycFinish(log) {   /* a finished cycle lift moves the cycle to the day after it */
+  if (!log || !SESSIONS[log.w] || !SESSIONS[log.w].cyc) return;
+  cycEnsure(); const from = cycPos();
+  for (let i = 0; i < 7; i++) { const idx = (from + i) % 7; if (CYCLE[idx] === log.w) { S.cyc.pos = (idx + 1) % 7; log.cyc = { from, to: S.cyc.pos }; return; } }
+}
+function cycUnfinish(log) {
+  if (log && log.cyc && cycPos() === log.cyc.to) S.cyc.pos = log.cyc.from;
+  if (log) delete log.cyc;
+}
+function cycCompleteRest() {
+  cycEnsure(); const T = today(), from = cycPos();
+  if (CYCLE[from] !== 'rest') return false;
+  S.cyc.pos = (from + 1) % 7; S.cyc.rests.push({ d: T, from, to: S.cyc.pos }); return true;
+}
+function cycStripHtml() {
+  const pos = cycPos();
+  return `<div class="cyc" role="group" aria-label="Training cycle. Day ${pos + 1} of 7 is next: ${cycName(CYCLE[pos])}">${CYCLE.map((id, i) => {
+    const rest = id === 'rest', lab = rest ? 'REST' : SESSIONS[id].name.toUpperCase(), st = i < pos ? 'done' : i === pos ? 'now' : '';
+    return `<div class="cd ${st} ${rest ? 'rest' : ''}"${i === pos ? ' aria-current="step"' : ''}><small>${i + 1}</small><b>${lab}</b><i>${i < pos ? svgIcon.check : ''}</i></div>`;
+  }).join('')}</div><p class="cyc-note">Rolling 7-day cycle · not tied to weekdays</p>`;
+}
+
 /* a session = base session + the exercise list of the block it was trained in */
 const sessFor = (sid, blk) => sid ? { ...SESSIONS[sid], ex: BLOCKS[blk || 'A'][sid], blk: blk || 'A' } : null;
 const sessOf = log => sessFor(log.w, log.blk || 'A');                 /* logs saved before blocks existed are Block A */
@@ -158,20 +242,20 @@ const MOTTOS = ['No technique. No shortcuts. Just output.', 'Zero cursed energy.
 let S;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage full or blocked'); } };
 function emptyState() {
-  return { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL, proteinGoal: GOAL_P, quickAdds: [], qaDismissed: [] };
+  return { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL, proteinGoal: GOAL_P, quickAdds: [], qaDismissed: [], cyc: { pos: 0, rests: [] }, wk: {}, pplul: pplulFresh() };
 }
 function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) { qaEnsure(); return; } } } catch (e) { }
-  S = emptyState(); save();
+  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) { qaEnsure(); migratePplul(); return; } } } catch (e) { }
+  S = emptyState(); cycEnsure(); save();
 }
-const UI = { tab: 'train', view: null, lift: 'bench', swapSel: {}, confirm: null, pickStart: false, qaForm: null, qaMenu: null, qaDel: null, qaHold: false };
+const UI = { tab: 'train', view: null, lift: 'bench', swapSel: {}, confirm: null, pickStart: false, qaForm: null, qaMenu: null, qaDel: null, qaHold: false, wk: { type: 'lift', int: 'moderate', min: 45 } };
 
 /* ---------- seed ---------- */
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const PROG = { dbbench: [30, 50, 5], smp: [45, 85, 5], csrow: [60, 100, 5], clat: [5, 12.5, 2.5], frontsq: [75, 125, 5], trapbar: [115, 185, 10], bulg: [15, 35, 5], slegcurl: [45, 80, 5], scalf: [60, 110, 5], inclbb: [75, 115, 5], cgpd: [65, 100, 5], tbar: [50, 90, 5], dblat: [8, 17.5, 2.5], hammer: [15, 30, 2.5], ohtri: [30, 55, 5], revlunge: [15, 35, 5], glutebr: [95, 165, 5], ngpd: [65, 105, 5], arnold: [20, 40, 5], widerow: [65, 105, 5], mlat: [20, 40, 5], slrdl: [15, 35, 5], stepup: [15, 35, 5], lyleg: [45, 80, 5], stcalf: [70, 120, 5], machpress: [70, 120, 5], sarow: [20, 40, 5], reardelt: [30, 60, 5], ezcurl: [25, 50, 5], dip: [0, 0, 5], adip: [70, 30, 5], latlunge: [15, 30, 5], bench: [95, 135, 5], latpd: [70, 110, 5], sdp: [25, 45, 5], cablerow: [70, 110, 5], lateral: [8, 17.5, 2.5], squat: [95, 155, 5], rdl: [75, 135, 5], legpress: [180, 270, 10], legcurl: [50, 90, 5], calf: [80, 140, 5], incline: [30, 50, 5], pullup: [0, 0, 5], apullup: [80, 35, 5], dbrow: [25, 50, 5], curl: [15, 30, 2.5], pushdown: [25, 50, 5], goblet: [30, 55, 5], lunge: [15, 35, 5], hipthrust: [95, 185, 5], legext: [50, 90, 5] };
 function seed() {
   const rnd = mulberry(1737), T = today(), N = 72;
-  const st = { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal(), quickAdds: [], qaDismissed: [] };
+  const st = { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalBase(), proteinGoal: proteinGoal(), quickAdds: [], qaDismissed: [], cyc: { pos: 0, rests: [] }, wk: {}, pplul: pplulFresh() };
   let n = 0;
   for (let ago = N; ago >= 1; ago--) {
     const k = addDays(T, -ago), sid = BASE[dow(k)];
@@ -217,16 +301,35 @@ function seed() {
     });
   }
   st.protein[T] = [{ g: 38, kcal: 420, l: 'Eggs + oats' }, { g: 30, kcal: 170, l: 'Shake' }, { g: 45, kcal: 560, l: 'Chicken bowl' }];
+  /* sample workouts for earned calories, history scaled to base 2,300 + earned (own rng, so training data is unchanged) */
+  const r2 = mulberry(4242); st.wk = {};
+  for (let ago = 21; ago >= 1; ago--) {
+    const k = addDays(T, -ago), arr = [];
+    if (st.logs[k]) arr.push({ id: 'w' + k + 'a', type: 'lift', int: r2() < 0.6 ? 'moderate' : 'intense', min: null, burn: 0 });
+    else if (r2() < 0.3) arr.push({ id: 'w' + k + 'b', type: 'prac', int: 'moderate', min: null, burn: 0 });
+    arr.forEach(w => { w.burn = wkBurn(w.type, w.int, 0); });
+    if (arr.length) st.wk[k] = arr;
+    if (st.protein[k]) {
+      const lim = GOAL_KCAL + arr.reduce((a, w) => a + wkEarn(w.burn), 0), tgt = Math.round(lim * (0.86 + r2() * 0.14)), cur = st.protein[k].reduce((a, e) => a + e.kcal, 0) || 1;
+      st.protein[k].forEach(e => { e.kcal = Math.round(e.kcal * tgt / cur); });
+    }
+  }
+  st.cyc = { pos: 0, rests: [] };
   return st;
 }
 
 /* ---------- schedule + games ---------- */
 const hasMove = k => S.moves.find(m => m.to === k);
-function schedFor(k) {
-  if (S.games.includes(k)) return null; /* game day: no scheduled lift */
-  if (S.moves.some(m => m.from === k)) return null;
-  const m = hasMove(k); if (m) return m.w;
-  return BASE[dow(k)] || null;
+function schedFor(k) {   /* from migration on, only today has a scheduled day: whatever is next in the rolling cycle */
+  if (S.games.includes(k)) return null; /* game day: no lift, cycle does not advance */
+  if (isLegacyDay(k)) {   /* before v26: the old weekday plan (keeps old streak / XP history identical) */
+    if (S.moves.some(m => m.from === k)) return null;
+    const m = hasMove(k); if (m) return m.w;
+    return BASE[dow(k)] || null;
+  }
+  if (k !== today()) return null;
+  const id = CYCLE[cycPos()];
+  return id === 'rest' ? null : id;
 }
 const sessionFor = k => (S.logs[k] && S.logs[k].w) || schedFor(k);
 const isGame = k => S.games.includes(k);
@@ -240,6 +343,7 @@ function swapOptions(from) {
   return out.sort((a, b) => Math.abs(diff(a, from)) - Math.abs(diff(b, from)) || (a < b ? 1 : -1));
 }
 function suggestions() {
+  return [];   /* no weekday swaps; the cycle just waits */
   const T = today();
   return S.games.filter(g => !S.dismissed.includes(g)).map(g => {
     const from = addDays(g, -1), w = schedFor(from);
@@ -416,50 +520,42 @@ function exCard(ex, log, date, editable, stats) {
     ${head}${rows}${editable ? `<button class="addset" data-add>+ Add set</button>` : ''}</section>`;
 }
 function viewTrain() {
-  const T = today(); if (!UI.view) UI.view = T;
-  const v = UI.view, sid = sessionFor(v), sess = sid ? sessOn(v, sid) : null, editable = v <= T;
-  const week = weekDays(T), stats = computeStats();
-  const strip = week.map(k => {
-    const l = S.logs[k], sc = sessionFor(k), g = isGame(k), sel = k === v;
-    const lab = `${DOWL[dow(k)]} ${fmt(k)}${k === T ? ', today' : ''}: ${g ? 'game day' : sc ? SESSIONS[sc].name : 'rest'}${l && l.done ? ', completed' : ''}`;
-    return `<button class="day ${sel ? 'sel' : ''} ${k === T ? 'tod' : ''} ${l && l.done ? 'done' : ''} ${sc ? 'has' : ''}" data-view="${k}" aria-label="${esc(lab)}" aria-pressed="${sel}">
-      <small>${DOW[dow(k)].toUpperCase()}</small><b>${parse(k).getDate()}</b>
-      <i>${l && l.done ? svgIcon.check : g ? svgIcon.ball : sc ? '<u></u>' : ''}</i></button>`;
-  }).join('');
+  const T = today(); UI.view = T;
+  const v = T, sid = sessionFor(v), sess = sid ? sessOn(v, sid) : null, editable = true, pos = cycPos();
+  const stats = computeStats();
   let body = '';
   if (!sess) {
-    const nxt = (() => { for (let i = 1; i < 8; i++) { const k = addDays(v, i); if (sessionFor(k)) return k; } return null; })();
+    const game = isGame(v), nxt = CYCLE[(pos + 1) % 7], nxtS = nxt !== 'rest' ? SESSIONS[nxt] : null;
     body = `<section class="hero rest">
-      <p class="eyebrow">${isGame(v) ? 'GAME DAY' : 'RECOVERY DAY'}</p><h1>${isGame(v) ? 'GO PLAY.' : 'REST IS<br>PART OF THE<br>WEAPON.'}</h1>
-      <p class="mute">${isGame(v) ? 'No lifting today. Eat, hydrate, and leave it all on the court.' : 'Eat. Sleep. Protein. Grow while the room is quiet.'}</p>
-      ${nxt ? `<div class="next"><span>NEXT UP</span><b>${SESSIONS[sessionFor(nxt)].name}</b><small>${fmtL(nxt)} · ${SESSIONS[sessionFor(nxt)].when}</small><button class="btn ghost" data-view="${nxt}">Preview session</button></div>` : ''}
-      ${editable ? `<button class="btn ghost" data-startpick>Train anyway</button>${UI.pickStart ? `<div class="pick">${Object.values(SESSIONS).map(s => `<button class="btn" data-start="${s.id}">${s.name}</button>`).join('')}</div>` : ''}` : ''}</section>`;
+      <p class="eyebrow">${game ? 'GAME DAY' : `REST DAY · DAY ${pos + 1} OF 7`}</p><h1>${game ? 'GO PLAY.' : 'REST IS<br>PART OF THE<br>WEAPON.'}</h1>
+      <p class="mute">${game ? 'No lifting today. Eat, hydrate, and leave it all on the court. The cycle waits for you.' : 'Eat. Sleep. Protein. Grow while the room is quiet.'}</p>
+      ${game ? '' : '<button class="btn finish" data-cyc-rest>Complete rest day</button>'}
+      ${!game && nxtS ? `<div class="next"><span>NEXT UP</span><b>${nxtS.name}</b><small>Day ${((pos + 1) % 7) + 1} of 7 · after this rest day</small></div>` : ''}
+      <button class="btn ghost" data-startpick>Train anyway</button>${UI.pickStart ? `<div class="pick">${Object.values(SESSIONS).filter(s => s.cyc).map(s => `<button class="btn" data-start="${s.id}">${s.name}</button>`).join('')}</div>` : ''}</section>`;
   } else {
     const log = S.logs[v] || { w: sid, blk: sess.blk, sets: {}, variants: {} };
     const total = sess.ex.reduce((a, e) => a + e.sets.length, 0);
     const doneSets = sess.ex.reduce((a, e) => a + (log.sets[e.id] || []).filter(s => s.done).length, 0);
-    const vol = volumeOf(log), tomorrowGame = isGame(addDays(v, 1)) && !log.done;
+    const vol = volumeOf(log);
     const prsToday = stats.prs.filter(p => p.d === v);
-    const dayNo = `${DOWL[dow(v)]}, ${fmt(v, { month: 'long', day: 'numeric' })}`;
+    const di = CYCLE.indexOf(sid);
     body = `<section class="hero">
-      <p class="eyebrow">${v === T ? sess.tod.toUpperCase() : dayNo.toUpperCase()} · ${sess.when.toUpperCase()} · ${sess.time}</p>
+      <p class="eyebrow">${di >= 0 ? `DAY ${di + 1} OF 7` : sess.tod.toUpperCase()} · ${sess.time}</p>
       <h1>${sess.name.toUpperCase()}</h1>
       <p class="focus">${esc(sess.focus)}</p>
       <div class="hrow">${ring(doneSets / total, 84, `${doneSets}/${total}`, 'sets')}
       <div class="hstats"><div><b>${sess.ex.length}</b><small>lifts</small></div><div><b>${vol.v ? (vol.v / 1000).toFixed(1) + 'k' : '0'}</b><small>lb moved</small></div><div><b>${prsToday.length}</b><small>PRs</small></div></div></div>
-      <p class="motto">“${esc(sess.motto)}”</p>
-      ${hasMove(v) ? `<p class="badge moved">Moved from ${fmtL(hasMove(v).from)} for game day</p>` : ''}
-      ${!editable ? `<p class="badge">Preview · opens in ${diff(v, T)} day${diff(v, T) > 1 ? 's' : ''}</p>` : ''}
-      ${tomorrowGame ? `<p class="badge warn">Game ${fmtL(addDays(v, 1))}. Check the <a href="#" data-go="schedule">Schedule</a> to move this.</p>` : ''}</section>
-      ${log.done ? `<section class="complete-card" aria-live="polite"><h2>SESSION COMPLETE</h2><p>${vol.sets} sets · ${Math.round(vol.v).toLocaleString()} lb · ${prsToday.length} PR${prsToday.length === 1 ? '' : 's'}. Streak: <b>${streakInfo().cur}</b>. Zero excuses logged.</p><button class="btn ghost" data-reopen>Reopen</button></section>` : ''}
+      <p class="motto">“${esc(sess.motto)}”</p></section>
+      ${log.done ? `<section class="complete-card" aria-live="polite"><h2>SESSION COMPLETE</h2><p>${vol.sets} sets · ${Math.round(vol.v).toLocaleString()} lb · ${prsToday.length} PR${prsToday.length === 1 ? '' : 's'}. Streak: <b>${streakInfo().cur}</b>. Zero excuses logged.</p><p class="mute small">Next in cycle: <b>${cycName(CYCLE[pos])}</b></p><button class="btn ghost" data-reopen>Reopen</button></section>` : ''}
       ${typeof bxQuestCard === 'function' ? bxQuestCard(v, editable) : ''}
       ${sess.ex.map(e => exCard(e, log, v, editable, stats)).join('')}
       ${editable && !log.done ? `<button class="btn finish" data-finish ${doneSets ? '' : 'aria-disabled="true"'}>Finish session</button>` : ''}`;
   }
-  return `<div class="strip" role="group" aria-label="This week">${strip}</div>${inspBanner()}${blockBar(v)}${body}`;
+  return `${cycStripHtml()}${inspBanner()}${body}`;
 }
 /* BLOCK BADGE: current block + month for the viewed date, and when the next one starts */
 function blockBar(k) {
+  return '';   /* no monthly block badge */
   const b = blkOn(k), nx = nextMonthStart(k), nb = blockOf(nx);
   return `<section class="blockbar" aria-label="Training block"><span class="bpill">BLOCK ${b} · ${monthName(k).toUpperCase()}</span>${k >= monthStart(today()) ? `<span class="bnext">Block ${nb} starts ${fmt(nx)}</span>` : ''}</section>`;
 }
@@ -573,7 +669,7 @@ function qaLog(q, mult) {
   q.uses = (q.uses || 0) + 1;
   q.last = Date.now();
   save(); render(); setTimeout(sysCheckCalories, 0);
-  return toast(`+${g} g · +${kcal} kcal`, proteinOf(T) >= proteinGoal() && kcalOf(T) >= kcalGoal() ? 'good' : '');
+  return toast(`+${g} g · +${kcal} kcal`, proteinOf(T) >= proteinGoal() ? 'good' : '');
 }
 function qaSaveFromEntry(e) {
   const name = String((e && e.l) || '').trim();
@@ -676,6 +772,55 @@ function metricBlock(title, value, unit, goal, goalUnit, left, leftUnit, pct, hi
     <div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${value}" aria-label="${title} today, ${value} of ${goal}"><i style="width:${Math.min(100, Math.round(pct * 100))}%"></i></div>
   </div>`;
 }
+function proteinBlock(value, lo, hi) {   /* target is a range: 180–190 g */
+  const done = value >= lo, left = Math.max(0, lo - value);
+  return `<div class="metric">
+    <h2>PROTEIN</h2>
+    <div class="phead">
+      <p class="pamt" id="pAmt">${value.toLocaleString()}<span> g of ${lo}–${hi} g</span></p>
+      <p class="pleft ${done ? 'hit' : ''}">${done ? (value > hi ? 'Target hit · over is fine' : 'Target hit') : left + ' g to ' + lo}</p>
+    </div>
+    <div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="${hi}" aria-valuenow="${value}" aria-label="Protein today, ${value} grams, target ${lo} to ${hi} grams"><i style="width:${Math.min(100, Math.round(value / hi * 100))}%"></i></div>
+  </div>`;
+}
+const fK = n => Math.round(n).toLocaleString('en-US');
+function calCardHtml(T) {
+  const base = kcalBase(), earned = earnedOf(T), limit = base + earned, eaten = kcalOf(T), rem = limit - eaten, over = rem < 0;
+  return `<section class="card cal-card" aria-labelledby="calT">
+    <h2 id="calT">CALORIES TODAY</h2>
+    <div class="phead">
+      <p class="pamt${over ? ' over' : ''}" id="calRem">${over ? '−' + fK(-rem) : fK(rem)}<span> kcal ${over ? 'over' : 'remaining'}</span></p>
+      <p class="pleft ${over ? 'over' : ''}">Limit ${fK(limit)} = ${fK(base)} base + ${fK(earned)} earned</p>
+    </div>
+    <div class="calgrid" role="list">
+      <div role="listitem"><small>Base</small><b id="calBase">${fK(base)}</b></div>
+      <div role="listitem" class="earn"><small>Earned</small><b id="calEarned">+${fK(earned)}</b></div>
+      <div role="listitem"><small>Eaten</small><b id="calEaten">${fK(eaten)}</b></div>
+      <div role="listitem" class="rem${over ? ' over' : ''}"><small>Remaining</small><b id="calRemaining">${over ? '−' + fK(-rem) : fK(rem)}</b></div>
+    </div>
+    <div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="${limit}" aria-valuenow="${eaten}" aria-label="Calories eaten ${eaten} of ${limit} limit"><i class="${over ? 'over' : ''}" style="width:${Math.min(100, Math.round(eaten / limit * 100))}%"></i></div>
+    <p class="mute small">Earned = 75% of the estimated burn from workouts you log below. The calorie quest and cap use this limit.</p>
+  </section>`;
+}
+function wkPrevHtml() {
+  const ty = wkType(UI.wk.type), min = Math.round(+UI.wk.min || 0), burn = wkBurn(ty.id, UI.wk.int, min);
+  if (ty.perMin && !(min >= 5)) return 'Enter minutes (5+)';
+  return `+${fK(wkEarn(burn))} kcal earned <small>75% of ${fK(burn)}${ty.perMin ? ` · ${ty.perMin[WK_INTS.indexOf(UI.wk.int)]} cal/min × ${min} min` : ''}</small>`;
+}
+function workoutCardHtml(T) {
+  const ty = wkType(UI.wk.type), list = wkOf(T);
+  return `<section class="card wk-card" aria-labelledby="wkT">
+    <h2 id="wkT">WORKOUTS TODAY</h2>
+    <p class="lbl" id="wkTy">TYPE</p>
+    <div class="presets" role="group" aria-labelledby="wkTy">${WK_TYPES.map(t => `<button type="button" class="chip ${t.id === ty.id ? 'on' : ''}" data-wk-type="${t.id}" aria-pressed="${t.id === ty.id}">${t.name}</button>`).join('')}</div>
+    <p class="lbl" id="wkIn">INTENSITY</p>
+    <div class="seg" role="group" aria-labelledby="wkIn">${WK_INTS.map(i => `<button type="button" class="${i === UI.wk.int ? 'on' : ''}" data-wk-int="${i}" aria-pressed="${i === UI.wk.int}">${i[0].toUpperCase() + i.slice(1)}</button>`).join('')}</div>
+    ${ty.perMin ? `<div class="goal-field wk-min"><label for="wkMin">Minutes</label><input id="wkMin" class="in wide" inputmode="numeric" placeholder="e.g. 45" aria-label="Workout minutes" value="${UI.wk.min || ''}"></div>` : `<p class="mute small wk-sub">${ty.name} · ${ty.sub}</p>`}
+    <p class="wk-prev" id="wkPrev" aria-live="polite">${wkPrevHtml()}</p>
+    <button type="button" class="btn" data-wk-add>Log workout</button>
+    ${list.length ? `<ul class="nlist wklist">${list.map(w => { const t = wkType(w.type); return `<li><span>${esc(t ? t.name : w.type)}<small>${esc(w.int[0].toUpperCase() + w.int.slice(1))}${w.min ? ' · ' + w.min + ' min' : ''} · burn ${fK(w.burn)}</small></span><b>+${fK(wkEarn(w.burn))} kcal</b><button class="x" data-wk-del="${esc(w.id)}" aria-label="Delete ${esc(t ? t.name : 'workout')}">✕</button></li>`; }).join('')}</ul>` : '<p class="mute small">No workouts logged today. Log one to earn calories.</p>'}
+  </section>`;
+}
 
 function viewBody() {
   const T = today(), bw = bwEntries(), cur = bw.length ? bw[bw.length - 1].lb : START_BW, delta = cur - START_BW;
@@ -684,24 +829,25 @@ function viewBody() {
   const avg = pts.map((p, i) => { const win = pts.filter(q => q.t <= p.t && q.t > p.t - 7); return { t: p.t, y: win.reduce((a, q) => a + q.y, 0) / win.length }; });
   const week = bw.filter(e => diff(T, e.d) <= 7), wavg = week.length ? week.reduce((a, e) => a + e.lb, 0) / week.length : cur;
   const todayBw = bw.find(e => e.d === T);
-  const KG = kcalGoal(), PG = proteinGoal();
-  const pTot = proteinOf(T), kTot = kcalOf(T), pLeft = Math.max(0, PG - pTot), kLeft = Math.max(0, KG - kTot);
+  const KG = kcalGoal(T), PG = proteinGoal(), PH = PG + PROT_SPAN;
+  const pTot = proteinOf(T), kTot = kcalOf(T);
   const ents = S.protein[T] || [];
   const days = Array.from({ length: 7 }, (_, i) => addDays(T, i - 6));
   const pvals = days.map(proteinOf), kvals = days.map(kcalOf);
-  const pHit = pvals.filter(v => v >= PG).length, kHit = kvals.filter(v => v >= KG).length;
+  const pHit = pvals.filter(v => v >= PG).length, kHit = kvals.filter((v, i) => v > 0 && v <= kcalGoal(days[i])).length;
   const barChart = (vals, goal, label) => {
     const mx = Math.max(goal * 1.1, ...vals, 1), gy = 110 - goal / mx * 100;
     const bars = days.map((k, i) => { const h = vals[i] / mx * 100, x = 22 + i * 44; return `<g><rect x="${x}" y="${110 - h}" width="28" height="${h}" rx="2" class="bar ${vals[i] >= goal ? 'hit' : ''} ${k === T ? 'cur' : ''}"/><text x="${x + 14}" y="126" class="ax" text-anchor="middle">${DOW[dow(k)][0]}</text><text x="${x + 14}" y="${105 - h}" class="ax val" text-anchor="middle">${vals[i] ? (goal > 500 ? Math.round(vals[i] / 100) / 10 + 'k' : vals[i]) : ''}</text></g>`; }).join('');
-    return `<svg class="chart" viewBox="0 0 340 134" role="img" aria-label="${label}"><line x1="8" x2="332" y1="${gy}" y2="${gy}" class="ref"/><text x="332" y="${gy - 4}" class="ax" text-anchor="end">${goal > 500 ? goal.toLocaleString() + ' kcal' : goal + 'g'} goal</text>${bars}</svg>`;
+    return `<svg class="chart" viewBox="0 0 340 134" role="img" aria-label="${label}"><line x1="8" x2="332" y1="${gy}" y2="${gy}" class="ref"/><text x="332" y="${gy - 4}" class="ax" text-anchor="end">${goal > 500 ? goal.toLocaleString() + ' kcal limit' : goal + '–' + (goal + PROT_SPAN) + ' g target'}</text>${bars}</svg>`;
   };
   return `<h1 class="pg">NUTRITION</h1>
+  ${calCardHtml(T)}
+  ${workoutCardHtml(T)}
   <section class="card protein-card">
     <div class="macros">
-      ${metricBlock('PROTEIN', pTot, 'g', PG, 'g', pLeft, 'g', pTot / PG, 'Goal hit')}
-      ${metricBlock('CALORIES', kTot, '', KG, 'kcal', kLeft, 'kcal', kTot / KG, 'Goal hit')}
+      ${proteinBlock(pTot, PG, PH)}
     </div>
-    <p class="mute small">${pHit}/7 days at protein goal · ${kHit}/7 days at calorie goal</p>
+    <p class="mute small">${pHit}/7 days at protein target · ${kHit}/7 days within the calorie limit</p>
     <p class="pnote">Manual entry, accuracy depends on what you log.</p>
     <div class="scan-actions">
       <button class="btn" data-scan type="button">Scan barcode</button>
@@ -729,35 +875,19 @@ function viewBody() {
 
 /* SCHEDULE */
 function viewSchedule() {
-  const T = today(), sug = suggestions();
-  const cards = sug.map(s => {
-    const sel = UI.swapSel[s.game] && s.opts.includes(UI.swapSel[s.game]) ? UI.swapSel[s.game] : s.opts[0];
-    return `<section class="swap" aria-labelledby="sw${s.game}"><p class="eyebrow warn">SWAP SUGGESTED</p>
-      <h3 id="sw${s.game}">Game ${fmtL(s.game)}. Legs or lifts the day before.</h3>
-      <p><b>${SESSIONS[s.w].name}</b> is on ${fmtL(s.from)}, the day before. Heavy lifting can wait. Move it to:</p>
-      ${s.opts.length ? `<div class="opts" role="radiogroup" aria-label="Move session to">${s.opts.map(k => `<button role="radio" aria-checked="${k === sel}" data-sel="${k}" data-game="${s.game}" class="opt ${k === sel ? 'on' : ''}">${fmtL(k)}${k === s.opts[0] ? '<small>suggested</small>' : ''}</button>`).join('')}</div>
-      <div class="two"><button class="btn" data-accept="${s.game}">Accept swap</button><button class="btn ghost" data-dismiss="${s.game}">Keep as is</button></div>` : `<p class="mute">No open day within 4 days. Consider a lighter session.</p><button class="btn ghost" data-dismiss="${s.game}">Keep as is</button>`}</section>`;
+  const T = today(), pos = cycPos(), games = S.games.slice().sort();
+  const list = CYCLE.map((id, i) => {
+    const rest = id === 'rest', s = rest ? null : SESSIONS[id], st = i < pos ? 'DONE' : i === pos ? 'NEXT' : '';
+    return `<li class="${i === pos ? 'tod' : ''}"><div class="dd"><small>DAY</small><b>${i + 1}</b></div><div class="dm">${rest ? '<span class="mute">Rest</span>' : `<b>${s.name}</b> <small>${s.ex.map(x => x.name.replace(/ or .*$/, '').replace(/ \(.*$/, '')).join(' · ')}</small>`}</div>${st ? `<span class="cyc-tag ${st === 'NEXT' ? 'now' : ''}">${st}</span>` : ''}</li>`;
   }).join('');
-  const list = Array.from({ length: 14 }, (_, i) => addDays(T, i)).map(k => {
-    const sc = schedFor(k), g = isGame(k), mv = hasMove(k), out = S.moves.find(m => m.from === k);
-    let main_ = '<span class="mute">Rest</span>';
-    if (g) main_ = `<span class="gm">${svgIcon.ball} GAME DAY</span>`;
-    else if (sc) main_ = `<b>${SESSIONS[sc].name}</b> <small>${SESSIONS[sc].when} · Block ${blockOf(k)}</small>`;
-    return `<li class="${g ? 'g' : ''} ${k === T ? 'tod' : ''}"><div class="dd"><small>${DOW[dow(k)].toUpperCase()}</small><b>${parse(k).getDate()}</b></div><div class="dm">${main_}${mv ? `<small class="badge moved">Moved from ${fmtL(mv.from)}</small>` : ''}${out && !g ? `<small class="mute"> Moved to ${fmtL(out.to)}</small>` : ''}${S.logs[k] && S.logs[k].done ? '<small class="ok">Done</small>' : ''}</div></li>`;
-  }).join('');
-  const games = S.games.slice().sort();
-  const m0 = monthStart(T), strip3 = Array.from({ length: 3 }, (_, i) => { const d = parse(m0); const k = key(new Date(d.getFullYear(), d.getMonth() + i, 1, 12)); return { k, b: blockOf(k) }; });
   return `<h1 class="pg">SCHEDULE</h1>
-  <section class="card blockcard"><h2>TRAINING BLOCK</h2>
-   <p class="blkline"><span class="bpill">BLOCK ${blockOf(T)} · ${monthName(T).toUpperCase()}</span><span class="bnext">Block ${blockOf(nextMonthStart(T))} starts ${fmt(nextMonthStart(T))}</span></p>
-   <div class="rot" role="list" aria-label="Block rotation">${strip3.map((m, i) => `<div role="listitem" class="${i === 0 ? 'cur' : ''}"><small>${monthName(m.k, 'short').toUpperCase()}${i === 0 ? ' · NOW' : ''}</small><b>${m.b}</b></div>`).join('<i aria-hidden="true">→</i>')}</div>
-   <p class="mute small">Exercises rotate A → B → C on the 1st of every month. Sets, reps, and PR history stay per exercise.</p></section>
-  <section class="card"><h2>GAME DAYS</h2><p class="mute">Optional. Add a basketball game and I will check whether a lift lands the day before it. If it does, you get a swap to accept.</p>
+  <section class="card"><h2>TRAINING CYCLE</h2>
+   <p class="mute">PPLUL: Push, Pull, Legs, Rest, Upper, Lower, Rest, then repeat. It follows what you finish, not the calendar, so a missed day never breaks it. The next day is always waiting.</p>
+   <ul class="cal">${list}</ul></section>
+  <section class="card"><h2>GAME DAYS</h2><p class="mute">Optional. A game day skips the lift and does not move the cycle.</p>
    <form class="inline" data-form="game"><label for="gIn">Game date</label><div class="row"><input id="gIn" class="in wide" type="date" min="${T}" value=""><button class="btn">Add game</button></div></form>
    ${games.length ? `<ul class="glist">${games.map(g => `<li>${svgIcon.ball}<span>${fmtL(g)}${g < T ? ' <small class="mute">(past)</small>' : ''}</span><button class="x" data-gdel="${g}" aria-label="Remove game on ${fmtL(g)}">✕</button></li>`).join('')}</ul>` : '<p class="mute small">No games added.</p>'}</section>
-  ${cards}
-  <section class="card"><h2>NEXT 14 DAYS</h2><ul class="cal">${list}</ul></section>
-  <p class="foot">Base split: Tue Upper A · Thu Lower A · Sat Upper B · Sun Lower B</p>`;
+  <p class="foot">Cycle: Push · Pull · Legs · Rest · Upper · Lower · Rest</p>`;
 }
 
 
@@ -927,6 +1057,7 @@ main.addEventListener('input', e => {
   if (arr[i].done) { arr[i].done = false; row.classList.remove('done', 'pr'); $('.chk', row).setAttribute('aria-pressed', 'false'); }
   save();
 });
+main.addEventListener('input', e => { if (e.target.id === 'wkMin') { UI.wk.min = e.target.value; const p = $('#wkPrev'); if (p) p.innerHTML = wkPrevHtml(); } });
 main.addEventListener('focusin', e => { if (e.target.matches('.set .in')) setTimeout(() => e.target.select(), 0); });
 main.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.set .in')) { e.preventDefault(); $('.chk', e.target.closest('.set')).click(); } });
 main.addEventListener('click', e => {
@@ -945,10 +1076,21 @@ main.addEventListener('click', e => {
   if (t.matches('[data-finish]')) {
     const log = S.logs[UI.view]; const n = log ? volumeOf(log).sets : 0;
     if (!n) return toast('Log at least one set first.');
-    log.done = true; log.t = new Date().toISOString(); save(); render(); window.scrollTo(0, 0); toast(`Session complete. Streak ${streakInfo().cur}.`, 'good'); sysAfterFinish(); return;
+    log.done = true; log.t = new Date().toISOString(); cycFinish(log); save(); render(); window.scrollTo(0, 0); toast(`Session complete. Next: ${cycName(CYCLE[cycPos()])}.`, 'good'); sysAfterFinish(); return;
   }
-  if (t.matches('[data-reopen]')) { S.logs[UI.view].done = false; save(); return render(); }
+  if (t.matches('[data-reopen]')) { S.logs[UI.view].done = false; cycUnfinish(S.logs[UI.view]); save(); return render(); }
   if (t.dataset.lift) { UI.lift = t.dataset.lift; return render(); }
+  if (t.dataset.cycRest != null) { if (cycCompleteRest()) { save(); render(); window.scrollTo(0, 0); return toast(`Rest day complete. Next: ${cycName(CYCLE[cycPos()])}.`, 'good'); } return; }
+  if (t.dataset.wkType) { UI.wk.type = t.dataset.wkType; return render(); }
+  if (t.dataset.wkInt) { UI.wk.int = t.dataset.wkInt; return render(); }
+  if (t.dataset.wkAdd != null) {
+    const ty = wkType(UI.wk.type), min = Math.round(+UI.wk.min || 0);
+    if (ty.perMin && (min < 5 || min > 300)) return toast('Enter minutes between 5 and 300.');
+    const burn = wkBurn(ty.id, UI.wk.int, min);
+    S.wk = S.wk || {}; (S.wk[T] = S.wk[T] || []).push({ id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), type: ty.id, int: UI.wk.int, min: ty.perMin ? min : null, burn });
+    save(); render(); return toast(`+${wkEarn(burn)} kcal earned (75% of ${burn}).`, 'good');
+  }
+  if (t.dataset.wkDel) { S.wk[T] = wkOf(T).filter(w => w.id !== t.dataset.wkDel); save(); render(); setTimeout(sysCheckCalories, 0); return toast('Workout removed.'); }
   if (t.dataset.qaNew != null) { UI.qaForm = 'new'; UI.qaMenu = null; return render(); }
   if (t.dataset.qaCancel != null) { UI.qaForm = null; return render(); }
   if (t.dataset.qaLog) { if (UI.qaHold) { UI.qaHold = false; return; } return qaLog(qaById(t.dataset.qaLog), 1); }
@@ -1070,25 +1212,25 @@ $('.tabs').addEventListener('click', e => { const b = e.target.closest('button')
 const dlg = $('#settings');
 function fillGoals() {
   const k = $('#kcalGoal'), p = $('#proteinGoal');
-  if (k) k.value = String(kcalGoal());
+  if (k) k.value = String(kcalBase());
   if (p) p.value = String(proteinGoal());
 }
 function saveGoals() {
   const k = parseGoal($('#kcalGoal') && $('#kcalGoal').value);
   const p = parseGoal($('#proteinGoal') && $('#proteinGoal').value);
-  if (k == null || k < 1200 || k > 6000) { toast('Enter a daily calorie goal between 1,200 and 6,000 kcal.'); return false; }
+  if (k == null || k < 1200 || k > 6000) { toast('Enter base daily calories between 1,200 and 6,000 kcal.'); return false; }
   if (p == null || p < 50 || p > 400) { toast('Enter a daily protein goal between 50 and 400 g.'); return false; }
   S.kcalGoal = k; S.proteinGoal = p; save();
   fillGoals();
-  toast('Goals set: ' + p + ' g protein · ' + k.toLocaleString() + ' kcal/day.', 'good');
+  toast('Saved: ' + p + '–' + (p + PROT_SPAN) + ' g protein · ' + k.toLocaleString() + ' base kcal/day.', 'good');
   render();
   return true;
 }
 function requestCloseSettings() {
   const kEl = $('#kcalGoal'), pEl = $('#proteinGoal');
   const k = parseGoal(kEl && kEl.value), p = parseGoal(pEl && pEl.value);
-  const changed = (k != null && k !== kcalGoal()) || (p != null && p !== proteinGoal()) ||
-    (kEl && String(kEl.value).replace(/,/g, '').replace(/\s/g, '') !== String(kcalGoal())) ||
+  const changed = (k != null && k !== kcalBase()) || (p != null && p !== proteinGoal()) ||
+    (kEl && String(kEl.value).replace(/,/g, '').replace(/\s/g, '') !== String(kcalBase())) ||
     (pEl && String(pEl.value).replace(/,/g, '').replace(/\s/g, '') !== String(proteinGoal()));
   if (changed) { if (!saveGoals()) return; }
   dlg.close();
@@ -1101,7 +1243,7 @@ function maybeSaveGoals() {
   const k = parseGoal($('#kcalGoal') && $('#kcalGoal').value);
   const p = parseGoal($('#proteinGoal') && $('#proteinGoal').value);
   if (k == null || p == null || k < 1200 || k > 6000 || p < 50 || p > 400) return;
-  if (k === kcalGoal() && p === proteinGoal()) return;
+  if (k === kcalBase() && p === proteinGoal()) return;
   saveGoals();
 }
 ['kcalGoal', 'proteinGoal'].forEach(id => {
@@ -1117,7 +1259,7 @@ function confirmBtn(id, label, fn) {
   });
 }
 confirmBtn('#resetDemo', 'Load sample data', () => { S = seed(); sysInit(true); save(); UI.view = today(); UI.lift = 'bench'; UI.tab = 'train'; render(); toast('Sample data loaded.', 'good'); });
-confirmBtn('#clearAll', 'Start fresh (empty log)', () => { S = { v: 1, logs: {}, bw: [{ d: today(), lb: START_BW }], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalGoal(), proteinGoal: proteinGoal(), quickAdds: [], qaDismissed: [] }; sysInit(true); save(); UI.view = today(); render(); toast('Fresh start. Weigh-in set to 188 lb.'); });
+confirmBtn('#clearAll', 'Start fresh (empty log)', () => { S = { v: 1, logs: {}, bw: [{ d: today(), lb: START_BW }], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: kcalBase(), proteinGoal: proteinGoal(), quickAdds: [], qaDismissed: [], cyc: { pos: 0, rests: [] }, wk: {}, pplul: pplulFresh() }; sysInit(true); save(); UI.view = today(); render(); toast('Fresh start. Weigh-in set to 188 lb.'); });
 
 
 $('#scanRoot').addEventListener('click', e => {
@@ -1144,7 +1286,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   }
 }
 
-window.__demo = {
+window.__demo = {   /* test hook, not shown in the UI */
   version: APP_VERSION,
   openScanner: () => openScanner({ mock: true }),
   showResult: (prod) => { stopLiveScan(); UI.scan = { view: 'result', product: prod, qty: 1, grams: 100, mode: prod.perServing ? 'serving' : 'per100', live: !!prod.live }; renderScan(); },

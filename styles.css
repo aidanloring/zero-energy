@@ -438,3 +438,45 @@ main > .sys:last-child{margin-bottom:0}
 .nlist li b{flex:none;font-size:13px;white-space:nowrap}
 .nlist li span{min-width:0;overflow-wrap:anywhere}
 .qa-empty{margin:0 0 10px}
+
+/* ---------- v26: rolling cycle strip ---------- */
+.cyc{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:0 0 6px}
+.cyc .cd{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0 4px;border:1px solid var(--line-strong);border-radius:10px;background:#fff}
+.cyc .cd small{font-size:10px;color:var(--mute);letter-spacing:.06em;line-height:1}
+.cyc .cd b{font:13px/1 var(--disp);letter-spacing:.03em;color:#111}
+.cyc .cd i{display:block;height:12px}
+.cyc .cd i svg{width:12px;height:12px;color:var(--accent-dark)}
+.cyc .cd.rest b{color:var(--mute)}
+.cyc .cd.done{background:#F4F4F5}.cyc .cd.done b{color:var(--mute)}
+.cyc .cd.now{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.cyc .cd.now b{color:var(--accent-dark)}
+.cyc .cd.now::after{content:"";position:absolute;left:50%;bottom:3px;width:14px;height:3px;border-radius:2px;background:var(--accent);transform:translateX(-50%)}
+.cyc-note{margin:0 0 10px;font-size:11px;color:var(--mute);text-align:center;letter-spacing:.06em}
+.cyc-tag{flex:none;font-size:10px;letter-spacing:.12em;color:var(--mute);border:1px solid var(--line-strong);border-radius:99px;padding:2px 8px}
+.cyc-tag.now{color:var(--accent-dark);border-color:var(--accent);background:var(--accent-soft)}
+.cal li .dm b{font-weight:700}
+.cal li .dm small{flex-basis:100%;font-size:11.5px;line-height:1.35}
+@media (max-width:340px){.cyc .cd b{font-size:11px}}
+
+/* ---------- v26: calories + workouts ---------- */
+.cal-card .calgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0 0}
+.calgrid>div{text-align:center;padding:8px 2px;border:1px solid var(--line-strong);border-radius:10px;background:#fff;min-width:0}
+.calgrid small{display:block;font-size:10px;letter-spacing:.1em;color:var(--mute);text-transform:uppercase}
+.calgrid b{display:block;font:22px/1.15 var(--disp);letter-spacing:.02em;color:#111}
+.calgrid .earn b{color:var(--accent-dark)}
+.calgrid .rem{border-color:#111}
+.calgrid .rem.over b,.pamt.over,.pleft.over{color:#B91C1C}
+.pbar i.over{background:#B91C1C}
+.cal-card .pamt{font-size:48px}
+.cal-card .pleft{font-size:15px;letter-spacing:.05em;margin-top:6px;font-family:inherit;font-weight:600;color:var(--mute)}
+.wk-card .lbl{margin:12px 0 6px;font-size:11px;letter-spacing:.12em;color:var(--mute)}
+.wk-card .seg{grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+.wk-card .seg button{min-height:44px;font-size:14px}
+.wk-card .seg button.on{border-color:#111;color:#111;background:var(--accent-soft);box-shadow:inset 0 0 0 1px #111}
+.wk-card .wk-min{margin-top:12px}
+.wk-card .wk-sub{margin:10px 0 0}
+.wk-card .wk-prev{margin:12px 0;font:26px/1.1 var(--disp);letter-spacing:.04em;color:var(--accent-dark)}
+.wk-card .wk-prev small{display:block;font:12.5px/1.3 var(--body, inherit);letter-spacing:0;color:var(--mute)}
+.wk-card .btn[data-wk-add]{width:100%}
+.wklist{margin:14px 0 0}
+.wklist li span small{display:block;color:var(--mute);font-size:12px}

@@ -50,7 +50,8 @@ const sysCum = n => Math.round(SYS.K * Math.pow(Math.max(0, n - 1), SYS.EXP));
 const sysLevelOf = x => { let n = 1; while (n < SYS.LV_MAX && sysCum(n + 1) <= x) n++; return n; };
 const sysRankOf = lv => { let r = 'E'; SYS.RANKS.forEach(([k, m]) => { if (lv >= m) r = k; }); return r; };
 const sysRankIdx = r => SYS.RANKS.findIndex(x => x[0] === r);
-const sysCap = () => Math.round(kcalGoal() * SYS.KCAL_OVER);
+/* v26: the cap IS the day's limit = base + earned workout calories (no grace). Days before the v26 migration keep their old goal + 10%. */
+const sysCap = d => { d = d || today(); return isLegacyDay(d) ? Math.round(((S.pplul && S.pplul.kcal > 0) ? S.pplul.kcal : GOAL_KCAL) * SYS.KCAL_OVER) : kcalGoal(d); };
 const sysFmt = n => Math.round(n).toLocaleString('en-US');
 
 /* Per-day lifting XP inputs */
@@ -79,7 +80,6 @@ function sysXP(upTo) {
   const keys = [...new Set([...Object.keys(S.logs), ...Object.keys(S.protein || {}), ...ci])].filter(k => k <= end).sort();
   const res = { total: 0, days: {}, pens: [], lv: 1, rank: 'E', run: 0 };
   if (!keys.length) return res;
-  const PG = proteinGoal(), KG = kcalGoal(), cap = Math.round(KG * SYS.KCAL_OVER);
   const bctx = typeof bxCtx === 'function' ? bxCtx() : null;   /* v22 build layer (build.js) */
   let total = 0, run = 0;
   for (let d = keys[0]; d <= end; d = addDays(d, 1)) {
@@ -96,9 +96,10 @@ function sysXP(upTo) {
       day.run = run;
     }
     if (l && l.done) run++; else if (sched && d < T) run = 0;
-    if (S.protein && S.protein[d] && proteinOf(d) >= PG) day.protein = SYS.PROTEIN;
+    if (S.protein && S.protein[d] && proteinOf(d) >= proteinGoalOn(d)) day.protein = SYS.PROTEIN;
     total += day.lift + day.protein + day.photo;
     day.kcal = kcalOf(d);
+    const cap = sysCap(d);   /* that day's own limit (base + earned) */
     if (day.kcal > cap) {
       const floor = sysCum(sysLevelOf(total));            // level can never drop
       const after = Math.max(floor, total - sysPenOf(d));
@@ -172,7 +173,7 @@ function sysQuest(x) {
   const P = proteinOf(T), K = kcalOf(T), over = K > cap;
   const PEN = sysPenOf(T);
   const pItem = sysGoal('PROTEIN', P, PG, 'g', { note: `Hit the goal: +${SYS.PROTEIN} XP. No penalty for going over.` });
-  const kItem = sysGoal('CALORIES (cap)', K, cap, 'kcal', { ok: !over && K > 0 ? true : false, bad: over, note: over ? `Over the cap: −${PEN} XP today.` : `Goal ${sysFmt(kcalGoal())} + 10% = ${sysFmt(cap)}. Over it costs ${PEN} XP.` });
+  const kItem = sysGoal('CALORIES (limit)', K, cap, 'kcal', { ok: !over && K > 0 ? true : false, bad: over, note: over ? `Over the limit: −${PEN} XP today.` : `Limit ${sysFmt(cap)} = ${sysFmt(kcalBase())} base + ${sysFmt(earnedOf(T))} earned. Over it costs ${PEN} XP.` });
   if (isGame(T)) {
     return `<section class="sys" aria-label="Emergency quest">${sysHead('[EMERGENCY QUEST]')}
       <h2 class="qt">WIN THE GAME</h2><p class="sub warn">Game day · no lifting today</p>
@@ -195,7 +196,7 @@ function sysQuest(x) {
     <h2 class="qt">DAILY QUEST</h2><p class="sub">Preparations to become strong</p>
     ${sysGoal(`${sess.name.toUpperCase()} · BLOCK ${sess.blk}`, done, tot, 'sets', { ok: cleared, note: sess.ex.map(e => e.name.replace(' or Assisted Pull-up', '')).join(', ') })}
     ${pItem}${kItem}
-    <div class="caution"><b>[ CAUTION ]</b>Calories over ${sysFmt(cap)}: −${PEN} XP. Skipping the lift resets your streak. Your level can never drop.</div>
+    <div class="caution"><b>[ CAUTION ]</b>Calories over ${sysFmt(cap)} (base + earned): −${PEN} XP. Your streak holds until you finish the next day. Your level can never drop.</div>
     <div class="reward"><b>[ REWARD ]</b><em>${SYS.SET} XP</em> per set (+${SYS.MAIN} main lift) · <em>+${SYS.DONE}</em> finish · <em>+${SYS.PR}</em> per PR · streak <em>×${mult.toFixed(2)}</em></div>
     ${cleared ? '' : `<div class="foot"><button class="p" data-go="train">GO TRAIN</button></div>`}</section>`;
 }
@@ -245,7 +246,7 @@ function viewSystem() {
       <div class="row"><span>Streak: +2% per session in a row</span><b>cap ×${SYS.STREAK_CAP.toFixed(2)}</b></div>
       <div class="row"><span>Protein goal hit (day)</span><b>+${SYS.PROTEIN}</b></div>
       <div class="row"><span>Over protein goal</span><b>no penalty</b></div>
-      <div class="row bad"><span>Calories &gt; goal + 10% (day)</span><b>−${SYS.KCAL_PEN} (Corps Member −35)</b></div>
+      <div class="row bad"><span>Calories &gt; limit (base + earned, day)</span><b>−${SYS.KCAL_PEN} (Corps Member −35)</b></div>
       ${sysHook('rules', x)}
       <div class="row"><span>Level / rank can drop?</span><b>never</b></div>
       <div class="row"><span>XP to reach LV n</span><b>${SYS.K} × (n−1)^${SYS.EXP}</b></div>
@@ -318,8 +319,8 @@ function sysCheckCalories() {
   S.sys.pen[T] = 1; save();
   const x = sysXP(), day = x.days[T] || {};
   sysPopup(`${sysHead('[WARNING]')}
-    <h2 class="qt red">PENALTY</h2><p class="sub warn">Calorie cap exceeded</p>
-    ${sysGoal('CALORIES TODAY', K, cap, 'kcal', { bad: true, note: `Goal ${sysFmt(kcalGoal())} + 10% = ${sysFmt(cap)} cap` })}
+    <h2 class="qt red">PENALTY</h2><p class="sub warn">Calorie limit exceeded</p>
+    ${sysGoal('CALORIES TODAY', K, cap, 'kcal', { bad: true, note: `Limit ${sysFmt(cap)} = ${sysFmt(kcalBase())} base + ${sysFmt(earnedOf(today()))} earned` })}
     <div class="caution"><b>[ PENALTY ]</b>−${day.pen || 0} XP${(day.pen || 0) < sysPenOf(T) ? ` (capped: XP can't go below the start of LV ${x.lv})` : ''}. Your level stays LV ${x.lv}.</div>
     <p class="src">Protein over goal is never penalized. Remove the entry if it was logged by mistake and the penalty goes away.</p>
     <div class="foot"><button class="p" data-sys-close>UNDERSTOOD</button></div>`);
