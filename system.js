@@ -70,7 +70,7 @@ function liftOfLog(log, d, prsByDay, cid) {
   if (!log) return null;
   const sess = sessOf(log); if (!sess) return null;
   let sets = 0, main = 0, cb = 0;
-  sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => {
+  (typeof logExList === 'function' ? logExList(log, sess) : sess.ex).forEach(ex => (log.sets[ex.id] || []).forEach(s => {
     if (!s || !s.done) return;
     sets++; if (ex.main) main++;
     const setXP = SYS.SET + (ex.main ? SYS.MAIN : 0);          /* base XP of this one set */
@@ -135,7 +135,7 @@ function sysStats(end) {
   const ds = Object.keys(S.logs).filter(d => d <= end).sort();
   ds.forEach(d => (typeof logsOn === 'function' ? logsOn(d) : [S.logs[d]].filter(Boolean)).forEach(log => {
     const sess = sessOf(log); if (!sess) return;
-    sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => {
+    (typeof logExList === 'function' ? logExList(log, sess) : sess.ex).forEach(ex => (log.sets[ex.id] || []).forEach(s => {
       if (!s || !s.done) return; sets++;
       const r = num(s.r) || 0; reps += ex.kind === 't' ? Math.round(r / 3) : r;
       if (ex.kind === 'wr') vol += (num(s.w) || 0) * r;

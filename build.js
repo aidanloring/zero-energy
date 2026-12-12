@@ -147,7 +147,7 @@ function bxBwDrop(d) {
 /* hist[lid] = [{d, ex, sets:[{...set, i, plan}]}] chronological, done sets only */
 function bxAddLifts(ent, log, sess, hist) {
   const d = ent.d;
-  sess.ex.forEach(ex => {
+  (typeof logExList === 'function' ? logExList(log, sess) : sess.ex).forEach(ex => {
     const lid = liftId(log, ex);
     const sets = (log.sets[ex.id] || []).map((s, i) => s && s.done ? { ...s, w: num(s.w), r: num(s.r), i, plan: i < ex.sets.length } : null).filter(Boolean);
     const e = { d, ex, lid, sets };

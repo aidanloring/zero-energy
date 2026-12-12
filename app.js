@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v27';
+const APP_VERSION = 'v28';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -179,7 +179,7 @@ const PPLUL = {
   pplulPull: { name: 'Pull', time: '~55 min', focus: 'Back, rear delts, biceps. Chest to the bar.', motto: 'Pull yourself up. Nobody else will.',
     pick: [['pullup', { main: 1 }], ['cablerow'], ['latpd'], ['dbrow'], ['reardelt'], ['curl']] },
   pplulLegs: { name: 'Legs', time: '~55 min', focus: 'Squat, press, and curl. Quads, hams, calves.', motto: 'Legs are the engine.',
-    pick: [['squat', { main: 1 }], ['legpress'], ['rdl'], ['legcurl'], ['legext'], ['calf']] },
+    pick: [['squat', { main: 1 }], ['legpress'], ['legcurl'], ['legext'], ['calf'], ['plank']] },   /* v28: RDL replaced by Plank 3×30 s; rdl stays in the catalog and history */
   pplulUpper: { name: 'Upper', time: '~50 min', focus: 'Volume for the whole upper body. Build the armor.', motto: 'Quiet work. Loud numbers.',
     pick: [['dbbench', { main: 1 }], ['csrow'], ['smp'], ['cgpd'], ['dblat'], ['hammer']] },
   pplulLower: { name: 'Lower', time: '~50 min', focus: 'Hinge, single-leg work, and a stable core.', motto: 'Speed is a stat. Train it.',
@@ -403,12 +403,30 @@ const e1 = (lid, w, r, d) => {
   return r === 1 ? load : load * (1 + r / 30);
 };
 const liftId = (log, ex) => ex.variants ? ((log.variants && log.variants[ex.id]) || S.lastVariant[ex.id] || ex.variants[0].id) : ex.id;
+/* v28: a log's session may have changed since it was saved (Day 3 lost rdl, gained plank). Sets logged under an exercise that is
+   no longer in that session still count for PRs, volume, XP and build history. Returns the session's exercises plus those retired ones. */
+const RETIRED = {};   /* id -> exercise definition (any block) for ids no longer in a session */
+function retiredEx(id) {
+  if (RETIRED[id]) return RETIRED[id];
+  for (const b of BLOCK_IDS) for (const sid of Object.keys(BLOCKS[b])) { const e = BLOCKS[b][sid].find(x => x.id === id); if (e) return (RETIRED[id] = e); }
+  return LIFTS[id] || null;
+}
+function logExList(log, sess) {
+  const list = sess.ex.slice();
+  if (!log || !log.sets || !sess.cyc) return list;   /* only cycle sessions changed */
+  for (const id of Object.keys(log.sets)) {
+    if (list.some(e => e.id === id)) continue;
+    if (!(log.sets[id] || []).some(s => s && s.done)) continue;
+    const e = retiredEx(id); if (e) list.push(e);
+  }
+  return list;
+}
 const logsOn = d => [S.logs[d], ...parkedLogs(d)].filter(Boolean);   /* v27: + old-plan logs parked by the PPLUL switch */
 function computeStats() {
   const by = {}; const dates = Object.keys(S.logs).sort();
   dates.forEach(d => logsOn(d).forEach(log => {
     const sess = sessOf(log); if (!sess) return;
-    sess.ex.forEach(ex => {
+    logExList(log, sess).forEach(ex => {
       const sets = (log.sets[ex.id] || []).filter(s => s.done); if (!sets.length) return;
       const lid = liftId(log, ex); if (!isTracked(lid)) return;
       let best = null;
@@ -423,7 +441,7 @@ function computeStats() {
 }
 function volumeOf(log) {
   let v = 0, sets = 0; const sess = sessOf(log); if (!sess) return { v, sets };
-  sess.ex.forEach(ex => (log.sets[ex.id] || []).forEach(s => { if (s.done) { sets++; if (ex.kind === 'wr' && ex.unit === 'lb') v += (num(s.w) || 0) * (num(s.r) || 0); } }));
+  logExList(log, sess).forEach(ex => (log.sets[ex.id] || []).forEach(s => { if (s.done) { sets++; if (ex.kind === 'wr' && ex.unit === 'lb') v += (num(s.w) || 0) * (num(s.r) || 0); } }));
   return { v, sets };
 }
 function streakInfo() {
@@ -441,7 +459,7 @@ const lastSession = (lid, before) => {
   const ds = Object.keys(S.logs).filter(d => d < before).sort().reverse();
   for (const d of ds) for (const log of logsOn(d)) {
     const sess = sessOf(log); if (!sess) continue;
-    for (const ex of sess.ex) if (liftId(log, ex) === lid) { const sets = (log.sets[ex.id] || []).filter(s => s.done); if (sets.length) return { d, sets }; }
+    for (const ex of logExList(log, sess)) if (liftId(log, ex) === lid) { const sets = (log.sets[ex.id] || []).filter(s => s.done); if (sets.length) return { d, sets }; }
   }
   return null;
 };
