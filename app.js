@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v28';
+const APP_VERSION = 'v29';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -181,7 +181,7 @@ const PPLUL = {
   pplulLegs: { name: 'Legs', time: '~55 min', focus: 'Squat, press, and curl. Quads, hams, calves.', motto: 'Legs are the engine.',
     pick: [['squat', { main: 1 }], ['legpress'], ['legcurl'], ['legext'], ['calf'], ['plank']] },   /* v28: RDL replaced by Plank 3×30 s; rdl stays in the catalog and history */
   pplulUpper: { name: 'Upper', time: '~50 min', focus: 'Volume for the whole upper body. Build the armor.', motto: 'Quiet work. Loud numbers.',
-    pick: [['dbbench', { main: 1 }], ['csrow'], ['smp'], ['cgpd'], ['dblat'], ['hammer']] },
+    pick: [['dbbench', { main: 1, wl: 'LB/RB' }], ['csrow'], ['smp'], ['cgpd'], ['dblat'], ['hammer']] },   /* v29: DB Bench weight label LB/RB (also set by the v29 dumbbell pass below) */
   pplulLower: { name: 'Lower', time: '~50 min', focus: 'Hinge, single-leg work, and a stable core.', motto: 'Speed is a stat. Train it.',
     pick: [['trapbar', { main: 1 }], ['bulg'], ['hipthrust'], ['slegcurl'], ['scalf'], ['hkr']] }
 };
@@ -191,6 +191,11 @@ Object.keys(PPLUL).forEach(sid => {
   SESSIONS[sid] = { id: sid, name: m.name, when: 'Any time', tod: 'Next up', time: m.time, focus: m.focus, motto: m.motto, ex: list, cyc: 1 };
   BLOCK_IDS.forEach(b => { BLOCKS[b][sid] = list; });
 });
+/* v29: every dumbbell exercise labels its weight column LB/RB (was LB or LB / DB). Matched by name, since the
+   id 'lateral' is shared by the DB Lateral Raise (Block A) and cable lateral raises. Cable/barbell/machine lifts unchanged. */
+const DB_LIFT_NAMES = ['Lateral Raise', 'Hammer Curl', 'Rear Delt Fly', 'Goblet Squat', 'Arnold Press'];
+const isDbLift = e => (/\bDB\b|dumbbell/i.test(e.name) && !/cable/i.test(e.name)) || DB_LIFT_NAMES.includes(e.name);
+BLOCK_IDS.forEach(b => Object.keys(BLOCKS[b]).forEach(sid => BLOCKS[b][sid].forEach(e => { if (e.kind === 'wr' && isDbLift(e)) e.wl = 'LB/RB'; })));
 const cycPos = () => (S && S.cyc && Number.isInteger(S.cyc.pos)) ? ((S.cyc.pos % 7) + 7) % 7 : 0;
 const cycName = id => id === 'rest' ? 'Rest day' : SESSIONS[id].name;
 function cycFinish(log) {   /* a finished cycle lift moves the cycle to the day after it */
