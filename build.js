@@ -156,9 +156,9 @@ function bxAddLifts(ent, log, sess, hist) {
   });
 }
 function bxCtx() {
-  const days = Object.keys(S.logs).sort(), hist = {}, byDay = {};
+  const days = (typeof logDates === 'function' ? logDates() : Object.keys(S.logs)).sort(), hist = {}, byDay = {};
   days.forEach(d => {
-    const log = S.logs[d], sess = sessOf(log); if (!sess) return;
+    const log = S.logs[d]; if (!log) return; const sess = sessOf(log); if (!sess) return;   /* v31: day may hold only parked logs */
     const ent = byDay[d] = { d, log, sess, lifts: [] };
     bxAddLifts(ent, log, sess, hist);
   });
@@ -294,8 +294,14 @@ function bxQuestPick(d, sess) {
 }
 /* returns [{id,label,auto,done,why}] */
 function bxQuests(d, ctx, liftRes) {
-  const sid = sessionFor(d); if (!sid) return [];
-  const log = typeof dayLog === 'function' ? dayLog(d, sid) : S.logs[d], sess = log ? sessOf(log) : sessOn(d, sid);
+  /* v31: a session parked earlier the same day (switched workouts) still counts for its quests */
+  const PL = typeof parkedLogs === 'function' ? parkedLogs(d).filter(l => l && sessOf(l)) : [];
+  let sid = sessionFor(d);
+  if (!sid && PL.length) sid = PL[PL.length - 1].w;
+  if (!sid) return [];
+  let log = typeof dayLog === 'function' ? dayLog(d, sid) : S.logs[d];
+  if ((!log || !sessOf(log)) && PL.length) log = PL[PL.length - 1];
+  const sess = log ? sessOf(log) : sessOn(d, sid);
   const qc = (bxState().qc[d]) || [];
   const sets = log ? sess.ex.flatMap(ex => (log.sets[ex.id] || []).filter(s => s && s.done).map(s => ({ s, ex }))) : [];
   return bxQuestPick(d, sess).map(q => {
@@ -307,9 +313,16 @@ function bxQuests(d, ctx, liftRes) {
       case 'bwlog': auto = (S.bw || []).some(e => { const k = diff(d, e.d); return k >= 0 && k < 7; }); why = 'auto · Nutrition tab weigh-in'; break;
       case 'time': if (log && log.st && log.t && /T/.test(log.t) && log.t.length > 16) { const m = (new Date(log.t) - new Date(log.st)) / 6e4; if (isFinite(m) && m > 0) { auto = m <= BX.QUESTS.sessionMin; why = `auto · ${Math.round(m)} min`; } } break;
     }
-    const done = auto != null ? auto : qc.includes(q.id);
+    let done = auto != null ? auto : qc.includes(q.id);
+    if (!done && PL.length && (q.id === 'allsets' || q.id === 'time') && PL.some(pl => pl !== log && bxQuestOnLog(q.id, pl))) { done = true; why = 'auto · earlier session today'; auto = true; }
     return { id: q.id, label: q.label, auto: auto != null, done: !!done, why: auto != null ? why : 'tap to self-check' };
   });
+}
+function bxQuestOnLog(id, pl) {
+  const sess = sessOf(pl); if (!sess) return false;
+  if (id === 'allsets') return sess.ex.every(ex => (pl.sets[ex.id] || []).slice(0, ex.sets.length).filter(s => s && s.done).length >= ex.sets.length);
+  if (id === 'time' && pl.st && pl.t && /T/.test(pl.t) && pl.t.length > 16) { const m = (new Date(pl.t) - new Date(pl.st)) / 6e4; return isFinite(m) && m > 0 && m <= BX.QUESTS.sessionMin; }
+  return false;
 }
 
 /* ---------- the day's build XP (added to lifting base BEFORE class bonus and streak multiplier) ---------- */

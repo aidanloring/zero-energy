@@ -88,7 +88,7 @@ function sysXP(upTo) {
   const T = today(), end = upTo || T, stats = computeStats(), prsByDay = {};
   stats.prs.forEach(p => { prsByDay[p.d] = (prsByDay[p.d] || 0) + 1; });
   const ci = Array.isArray(S.photoCI) ? S.photoCI : [];
-  const keys = [...new Set([...Object.keys(S.logs), ...Object.keys(S.protein || {}), ...ci])].filter(k => k <= end).sort();
+  const keys = [...new Set([...Object.keys(S.logs), ...(typeof parkedDates === 'function' ? parkedDates() : []), ...Object.keys(S.protein || {}), ...ci])].filter(k => k <= end).sort();
   const res = { total: 0, days: {}, pens: [], lv: 1, rank: 'E', run: 0 };
   if (!keys.length) return res;
   const bctx = typeof bxCtx === 'function' ? bxCtx() : null;   /* v22 build layer (build.js) */
@@ -132,7 +132,7 @@ function sysStats(end) {
   /* a stat counts the best of every same-pattern lift across blocks (scaled), so block B/C lifts feed the same stat */
   const best = g => Object.entries(STAT_GROUPS[g] || { [g]: 1 }).reduce((m, [lid, k]) => Math.max(m, bestOne(lid) * k), 0);
   let sets = 0, reps = 0, vol = 0, done = 0, sched = 0;
-  const ds = Object.keys(S.logs).filter(d => d <= end).sort();
+  const ds = (typeof logDates === 'function' ? logDates() : Object.keys(S.logs)).filter(d => d <= end).sort();
   ds.forEach(d => (typeof logsOn === 'function' ? logsOn(d) : [S.logs[d]].filter(Boolean)).forEach(log => {
     const sess = sessOf(log); if (!sess) return;
     (typeof logExList === 'function' ? logExList(log, sess) : sess.ex).forEach(ex => (log.sets[ex.id] || []).forEach(s => {

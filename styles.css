@@ -489,3 +489,8 @@ main > .sys:last-child{margin-bottom:0}
 .cyc-set{min-height:36px;padding:4px 12px;border-radius:99px;border:1px solid #111;background:#fff;color:#111;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
 .cyc-set:active{background:#111;color:#fff}
 .cal li .dm{min-width:0}
+
+/* v31: switch today to the next workout */
+.cyc-today{width:100%;margin:4px 0 10px}
+.complete-card .cyc-today{display:block}
+.cyc-today-sm{background:#111;color:#fff;border-color:#111}

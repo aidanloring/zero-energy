@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v30';
+const APP_VERSION = 'v31';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -212,19 +212,43 @@ function cycCompleteRest() {
   if (CYCLE[from] !== 'rest') return false;
   S.cyc.pos = (from + 1) % 7; S.cyc.rests.push({ d: T, from, to: S.cyc.pos }); return true;
 }
-/* v30: manual cycle skip / pick. Moves S.cyc.pos only; never creates a log. An untouched draft log for today (no done sets,
-   no entered weight/reps) is removed so today shows the newly chosen day. A today log with sets (or finished) is left alone. */
+/* v30: manual cycle skip / pick. v31: the pick applies to TODAY. A today log that is not finished and has 0 done sets
+   (even if weights/reps were typed or a set was checked then unchecked) is cleared. A today log with done sets or finished is
+   parked (S.pplul.parked / parkedMore, same as v27 old-plan parking) so every set, PR, XP and streak credit is kept, and today
+   switches to the chosen cycle day right away. */
+const logDoneSets = l => { if (!l) return 0; let n = 0; Object.values(l.sets || {}).forEach(arr => (arr || []).forEach(s => { if (s && s.done) n++; })); return n; };
 const logUntouched = l => !l || (!l.done && Object.values(l.sets || {}).every(arr => (arr || []).every(s => !s || (!s.done && (s.w == null || s.w === '') && (s.r == null || s.r === '')))));
-function todayLogHolds() { const l = S.logs[today()]; return !!(l && isCycSid(l.w) && !logUntouched(l)); }
+const logClearable = l => !l || (!l.done && logDoneSets(l) === 0);   /* v31: draft with no completed sets */
+function todayLogHolds() { const l = S.logs[today()]; return !!(l && isCycSid(l.w) && !logClearable(l)); }
+const parkedDates = () => { const p = (S && S.pplul) || {}; return [...Object.keys(p.parked || {}), ...((Array.isArray(p.parkedMore) ? p.parkedMore : []).map(x => x && x.d).filter(Boolean))]; };
+const logDates = () => [...new Set([...Object.keys(S.logs || {}), ...parkedDates()])];   /* v31: days whose only log is parked still count */
+function parkTodayLog() {   /* move today's cycle log aside without losing anything; returns 'done' | 'sets' | 'dropped' | null */
+  const T = today(), l = S.logs[T];
+  if (!l || !isCycSid(l.w)) return null;
+  if (logClearable(l)) { delete S.logs[T]; return 'dropped'; }
+  if (!S.pplul || typeof S.pplul !== 'object') S.pplul = {};
+  parkOldPlanLog(T);
+  return l.done ? 'done' : 'sets';
+}
 function cycSetPos(to, how) {
   cycEnsure(); to = ((to % 7) + 7) % 7; const from = cycPos(), T = today();
-  const l = S.logs[T]; let dropped = false;
-  if (l && isCycSid(l.w) && !l.done && logUntouched(l)) { delete S.logs[T]; dropped = true; }
-  const holds = todayLogHolds();
+  const parked = parkTodayLog(), dropped = parked === 'dropped';
   S.cyc.pos = to;
   if (!Array.isArray(S.cyc.skips)) S.cyc.skips = [];
-  S.cyc.skips.push({ d: T, from, to, how, dropped: dropped ? 1 : 0 });
-  return { holds, dropped };
+  S.cyc.skips.push({ d: T, from, to, how, dropped: dropped ? 1 : 0, ...(parked && !dropped ? { parked } : {}) });
+  return { holds: false, dropped, parked: parked && !dropped ? parked : null };
+}
+function cycSwitchToday() {   /* v31: train the current NEXT cycle day today; parks today's earlier log */
+  cycEnsure(); return parkTodayLog();
+}
+function cycSwitchToast(parked, name) {
+  return parked === 'done' ? `Switched today to ${name}. Earlier session kept.` : parked === 'sets' ? `Switched today to ${name}. Earlier sets kept.` : null;
+}
+const cycNextLiftPos = () => { const p = cycPos(); for (let i = 0; i < 7; i++) { const k = (p + i) % 7; if (CYCLE[k] !== 'rest') return k; } return p; };
+function cycTrainTodayHtml(cls) {   /* shown when today already holds a logged/finished session */
+  if (!todayLogHolds()) return '';
+  const k = cycNextLiftPos(), nm = cycName(CYCLE[k]);
+  return `<button type="button" class="${cls}" data-cyc-today>Train ${esc(nm)} today <span aria-hidden="true">→</span></button>`;
 }
 function cycSkipHtml() {
   const pos = cycPos(), nx = CYCLE[(pos + 1) % 7];
@@ -449,7 +473,7 @@ function logExList(log, sess) {
 }
 const logsOn = d => [S.logs[d], ...parkedLogs(d)].filter(Boolean);   /* v27: + old-plan logs parked by the PPLUL switch */
 function computeStats() {
-  const by = {}; const dates = Object.keys(S.logs).sort();
+  const by = {}; const dates = logDates().sort();
   dates.forEach(d => logsOn(d).forEach(log => {
     const sess = sessOf(log); if (!sess) return;
     logExList(log, sess).forEach(ex => {
@@ -472,7 +496,7 @@ function volumeOf(log) {
 }
 function streakInfo() {
   const T = today(); let cur = 0, best = 0, run = 0;
-  const first = Object.keys(S.logs).sort()[0]; if (!first) return { cur: 0, best: 0 };
+  const first = logDates().sort()[0]; if (!first) return { cur: 0, best: 0 };
   for (let d = first; d <= T; d = addDays(d, 1)) {
     const l = S.logs[d], sched = sessionFor(d);
     if ((l && l.done) || (typeof parkedLogs === 'function' && parkedLogs(d).some(x => x && x.done))) run++;
@@ -482,7 +506,7 @@ function streakInfo() {
   cur = run; return { cur, best };
 }
 const lastSession = (lid, before) => {
-  const ds = Object.keys(S.logs).filter(d => d < before).sort().reverse();
+  const ds = logDates().filter(d => d < before).sort().reverse();
   for (const d of ds) for (const log of logsOn(d)) {
     const sess = sessOf(log); if (!sess) continue;
     for (const ex of logExList(log, sess)) if (liftId(log, ex) === lid) { const sets = (log.sets[ex.id] || []).filter(s => s.done); if (sets.length) return { d, sets }; }
@@ -614,7 +638,7 @@ function viewTrain() {
       <p class="eyebrow">${game ? 'GAME DAY' : `REST DAY · DAY ${pos + 1} OF 7`}</p><h1>${game ? 'GO PLAY.' : 'REST IS<br>PART OF THE<br>WEAPON.'}</h1>
       <p class="mute">${game ? 'No lifting today. Eat, hydrate, and leave it all on the court. The cycle waits for you.' : 'Eat. Sleep. Protein. Grow while the room is quiet.'}</p>
       ${game ? '' : '<button class="btn finish" data-cyc-rest>Complete rest day</button>'}
-      ${!game && nxtS ? `<div class="next"><span>NEXT UP</span><b>${nxtS.name}</b><small>Day ${((pos + 1) % 7) + 1} of 7 · after this rest day</small></div>` : ''}
+      ${!game ? cycTrainTodayHtml('btn cyc-today') : ''}${!game && nxtS ? `<div class="next"><span>NEXT UP</span><b>${nxtS.name}</b><small>Day ${((pos + 1) % 7) + 1} of 7 · after this rest day</small></div>` : ''}
       <button class="btn ghost" data-startpick>Train anyway</button>${UI.pickStart ? `<div class="pick">${Object.values(SESSIONS).filter(s => s.cyc).map(s => `<button class="btn" data-start="${s.id}">${s.name}</button>`).join('')}</div>` : ''}</section>`;
   } else {
     const log = dayLog(v, sid) || { w: sid, blk: sess.blk, sets: {}, variants: {} };
@@ -623,7 +647,7 @@ function viewTrain() {
     const vol = volumeOf(log);
     const prsToday = stats.prs.filter(p => p.d === v);
     const di = CYCLE.indexOf(sid);
-    const canSkip = !isGame(v) && !log.done && doneSets === 0 && logUntouched(log) && !todayLogHolds();
+    const canSkip = !isGame(v) && !log.done && doneSets === 0;
     body = `<section class="hero">
       <p class="eyebrow">${di >= 0 ? `DAY ${di + 1} OF 7` : sess.tod.toUpperCase()} · ${sess.time}</p>
       <h1>${sess.name.toUpperCase()}</h1>
@@ -631,7 +655,7 @@ function viewTrain() {
       <div class="hrow">${ring(doneSets / total, 84, `${doneSets}/${total}`, 'sets')}
       <div class="hstats"><div><b>${sess.ex.length}</b><small>lifts</small></div><div><b>${vol.v ? (vol.v / 1000).toFixed(1) + 'k' : '0'}</b><small>lb moved</small></div><div><b>${prsToday.length}</b><small>PRs</small></div></div></div>
       <p class="motto">“${esc(sess.motto)}”</p>${canSkip ? cycSkipHtml() : ''}</section>
-      ${log.done ? `<section class="complete-card" aria-live="polite"><h2>SESSION COMPLETE</h2><p>${vol.sets} sets · ${Math.round(vol.v).toLocaleString()} lb · ${prsToday.length} PR${prsToday.length === 1 ? '' : 's'}. Streak: <b>${streakInfo().cur}</b>. Zero excuses logged.</p><p class="mute small">Next in cycle: <b>${cycName(CYCLE[pos])}</b></p><button class="btn ghost" data-reopen>Reopen</button></section>` : ''}
+      ${log.done ? `<section class="complete-card" aria-live="polite"><h2>SESSION COMPLETE</h2><p>${vol.sets} sets · ${Math.round(vol.v).toLocaleString()} lb · ${prsToday.length} PR${prsToday.length === 1 ? '' : 's'}. Streak: <b>${streakInfo().cur}</b>. Zero excuses logged.</p><p class="mute small">Next in cycle: <b>${cycName(CYCLE[pos])}</b></p>${cycTrainTodayHtml('btn cyc-today')}<button class="btn ghost" data-reopen>Reopen</button></section>` : ''}
       ${typeof bxQuestCard === 'function' ? bxQuestCard(v, editable) : ''}
       ${sess.ex.map(e => exCard(e, log, v, editable, stats)).join('')}
       ${editable && !log.done ? `<button class="btn finish" data-finish ${doneSets ? '' : 'aria-disabled="true"'}>Finish session</button>` : ''}`;
@@ -697,11 +721,11 @@ function viewProgress() {
   const ser = st.by[UI.lift] || [], t0 = ser.length ? parse(ser[0].d).getTime() : 0;
   const pts = ser.map(s => ({ t: Math.round((parse(s.d).getTime() - t0) / 864e5), y: Math.round(s.e * 10) / 10, d: fmt(s.d), pr: s.pr, raw: s }));
   const best = ser.reduce((m, s) => s.e > m.e ? s : m, { e: 0 }), first = ser[0], lastS = ser[ser.length - 1];
-  const sessions30 = Object.keys(S.logs).filter(d => diff(T, d) <= 30 && S.logs[d].done).length;
-  const wkStart = weekDays(T)[0]; let wkVol = 0; Object.keys(S.logs).forEach(d => { if (d >= wkStart && d <= T) wkVol += volumeOf(S.logs[d]).v; });
+  const sessions30 = logDates().filter(d => diff(T, d) <= 30 && logsOn(d).some(l => l.done)).length;
+  const wkStart = weekDays(T)[0]; let wkVol = 0; logDates().forEach(d => { if (d >= wkStart && d <= T) logsOn(d).forEach(l => wkVol += volumeOf(l).v); });
   const prs30 = st.prs.filter(p => diff(T, p.d) <= 30).length;
   // weekly tonnage
-  const weeks = []; for (let i = 7; i >= 0; i--) { const ws = addDays(wkStart, -7 * i); let v = 0; for (let j = 0; j < 7; j++) { const l = S.logs[addDays(ws, j)]; if (l) v += volumeOf(l).v; } weeks.push({ ws, v }); }
+  const weeks = []; for (let i = 7; i >= 0; i--) { const ws = addDays(wkStart, -7 * i); let v = 0; for (let j = 0; j < 7; j++) { logsOn(addDays(ws, j)).forEach(l => v += volumeOf(l).v); } weeks.push({ ws, v }); }
   const mx = Math.max(1, ...weeks.map(w => w.v));
   const bars = weeks.map((w, i) => { const h = w.v / mx * 100, x = 14 + i * 40; return `<g><rect x="${x}" y="${120 - h}" width="26" height="${h}" rx="2" class="bar ${i === 7 ? 'cur' : ''}"/><text x="${x + 13}" y="136" class="ax" text-anchor="middle">${fmt(w.ws, { month: 'numeric', day: 'numeric' })}</text><text x="${x + 13}" y="${116 - h}" class="ax val" text-anchor="middle">${w.v ? Math.round(w.v / 1000) + 'k' : ''}</text></g>`; }).join('');
   const cb = T0 => blockOf(T0), curB = cb(T);
@@ -962,12 +986,12 @@ function viewBody() {
 function viewSchedule() {
   const T = today(), pos = cycPos(), games = S.games.slice().sort();
   const list = CYCLE.map((id, i) => {
-    const rest = id === 'rest', s = rest ? null : SESSIONS[id], st = i < pos ? 'DONE' : i === pos ? 'NEXT' : '';
-    return `<li class="${i === pos ? 'tod' : ''}"><div class="dd"><small>DAY</small><b>${i + 1}</b></div><div class="dm">${rest ? '<span class="mute">Rest</span>' : `<b>${s.name}</b> <small>${s.ex.map(x => x.name.replace(/ or .*$/, '').replace(/ \(.*$/, '')).join(' · ')}</small>`}</div><div class="cyc-side">${st ? `<span class="cyc-tag ${st === 'NEXT' ? 'now' : ''}">${st}</span>` : ''}${i === pos ? '' : `<button type="button" class="cyc-set" data-cyc-set="${i}" aria-label="Set day ${i + 1}, ${rest ? 'Rest' : esc(s.name)}, as next">Set next</button>`}</div></li>`;
+    const rest = id === 'rest', s = rest ? null : SESSIONS[id], st = i < pos ? 'DONE' : i === pos ? 'NEXT' : '', trainNow = i === pos && !rest && todayLogHolds();
+    return `<li class="${i === pos ? 'tod' : ''}"><div class="dd"><small>DAY</small><b>${i + 1}</b></div><div class="dm">${rest ? '<span class="mute">Rest</span>' : `<b>${s.name}</b> <small>${s.ex.map(x => x.name.replace(/ or .*$/, '').replace(/ \(.*$/, '')).join(' · ')}</small>`}</div><div class="cyc-side">${st ? `<span class="cyc-tag ${st === 'NEXT' ? 'now' : ''}">${st}</span>` : ''}${i === pos ? (trainNow ? `<button type="button" class="cyc-set cyc-today-sm" data-cyc-today aria-label="Train ${esc(s.name)} today">Train today</button>` : '') : `<button type="button" class="cyc-set" data-cyc-set="${i}" aria-label="Set day ${i + 1}, ${rest ? 'Rest' : esc(s.name)}, as next">Set next</button>`}</div></li>`;
   }).join('');
   return `<h1 class="pg">SCHEDULE</h1>
   <section class="card"><h2>TRAINING CYCLE</h2>
-   <p class="mute">PPLUL: Push, Pull, Legs, Rest, Upper, Lower, Rest, then repeat. It follows what you finish, not the calendar, so a missed day never breaks it. The next day is always waiting. Tap <b>Set next</b> to choose which day is next.</p>
+   <p class="mute">PPLUL: Push, Pull, Legs, Rest, Upper, Lower, Rest, then repeat. It follows what you finish, not the calendar, so a missed day never breaks it. The next day is always waiting. Tap <b>Set next</b> to switch today to that day. If you already logged a session today, it is kept.</p>
    <ul class="cal">${list}</ul></section>
   <section class="card"><h2>GAME DAYS</h2><p class="mute">Optional. A game day skips the lift and does not move the cycle.</p>
    <form class="inline" data-form="game"><label for="gIn">Game date</label><div class="row"><input id="gIn" class="in wide" type="date" min="${T}" value=""><button class="btn">Add game</button></div></form>
@@ -1177,12 +1201,20 @@ main.addEventListener('click', e => {
   if (t.dataset.lift) { UI.lift = t.dataset.lift; return render(); }
   if (t.dataset.cycSkip != null) {
     const r = cycSetPos(cycPos() + 1, 'skip'); save(); render(); window.scrollTo(0, 0);
-    return toast(r.holds ? `Up next after today: ${cycName(CYCLE[cycPos()])}.` : `Skipped to ${cycName(CYCLE[cycPos()])}.`, 'good');
+    return toast(cycSwitchToast(r.parked, cycName(CYCLE[cycPos()])) || `Skipped to ${cycName(CYCLE[cycPos()])}.`, 'good');
   }
   if (t.dataset.cycSet != null) {
     const i = +t.dataset.cycSet; if (!Number.isInteger(i) || i < 0 || i > 6) return;
-    const r = cycSetPos(i, 'pick'); save(); render();
-    return toast(r.holds ? `Up next after today: ${cycName(CYCLE[cycPos()])}.` : `Next up: ${cycName(CYCLE[cycPos()])}.`, 'good');
+    const r = cycSetPos(i, 'pick'); if (CYCLE[i] !== 'rest') UI.tab = 'train';   /* v31: go straight to the chosen workout */
+    save(); render();
+    return toast(cycSwitchToast(r.parked, cycName(CYCLE[cycPos()])) || `Next up: ${cycName(CYCLE[cycPos()])}.`, 'good');
+  }
+  if (t.dataset.cycToday != null) {
+    if (!todayLogHolds()) return;
+    const k = cycNextLiftPos(); const parked = k !== cycPos() ? cycSetPos(k, 'today').parked : cycSwitchToday();
+    if (isGame(T)) S.games = S.games.filter(g => g !== T);
+    UI.tab = 'train'; save(); render(); window.scrollTo(0, 0);
+    return toast(`Switched today to ${cycName(CYCLE[cycPos()])}. Earlier ${parked === 'sets' ? 'sets' : 'session'} kept.`, 'good');
   }
   if (t.dataset.cycRest != null) { if (cycCompleteRest()) { save(); render(); window.scrollTo(0, 0); return toast(`Rest day complete. Next: ${cycName(CYCLE[cycPos()])}.`, 'good'); } return; }
   if (t.dataset.wkType) { UI.wk.type = t.dataset.wkType; return render(); }
