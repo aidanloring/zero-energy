@@ -480,3 +480,12 @@ main > .sys:last-child{margin-bottom:0}
 .wk-card .btn[data-wk-add]{width:100%}
 .wklist{margin:14px 0 0}
 .wklist li span small{display:block;color:var(--mute);font-size:12px}
+
+/* v30: cycle skip / pick */
+.cyc-skip{margin-top:12px;padding-top:10px;border-top:1px solid var(--line-strong);display:flex;justify-content:flex-end}
+.cyc-skip-btn{min-height:40px;padding:6px 12px;border-radius:10px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent-dark);font:inherit;font-size:13px;font-weight:700;letter-spacing:.01em;cursor:pointer}
+.cyc-skip-btn:active{background:var(--accent);color:#fff}
+.cyc-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.cyc-set{min-height:36px;padding:4px 12px;border-radius:99px;border:1px solid #111;background:#fff;color:#111;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.cyc-set:active{background:#111;color:#fff}
+.cal li .dm{min-width:0}

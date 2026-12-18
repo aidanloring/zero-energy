@@ -1,7 +1,7 @@
 'use strict';
 /* ZERO ENERGY — workout log. Plain JS, localStorage only. */
 const KEY = 'zero-energy.v4';
-const APP_VERSION = 'v29';
+const APP_VERSION = 'v30';
 const PHOTO_KEY = 'zero-energy.heroPhoto';
 const getPhoto = () => { try { return localStorage.getItem(PHOTO_KEY) || ''; } catch (e) { return ''; } };
 const setPhoto = v => { try { if (v) localStorage.setItem(PHOTO_KEY, v); else localStorage.removeItem(PHOTO_KEY); } catch (e) { toast('Could not save the photo'); } };
@@ -212,6 +212,24 @@ function cycCompleteRest() {
   if (CYCLE[from] !== 'rest') return false;
   S.cyc.pos = (from + 1) % 7; S.cyc.rests.push({ d: T, from, to: S.cyc.pos }); return true;
 }
+/* v30: manual cycle skip / pick. Moves S.cyc.pos only; never creates a log. An untouched draft log for today (no done sets,
+   no entered weight/reps) is removed so today shows the newly chosen day. A today log with sets (or finished) is left alone. */
+const logUntouched = l => !l || (!l.done && Object.values(l.sets || {}).every(arr => (arr || []).every(s => !s || (!s.done && (s.w == null || s.w === '') && (s.r == null || s.r === '')))));
+function todayLogHolds() { const l = S.logs[today()]; return !!(l && isCycSid(l.w) && !logUntouched(l)); }
+function cycSetPos(to, how) {
+  cycEnsure(); to = ((to % 7) + 7) % 7; const from = cycPos(), T = today();
+  const l = S.logs[T]; let dropped = false;
+  if (l && isCycSid(l.w) && !l.done && logUntouched(l)) { delete S.logs[T]; dropped = true; }
+  const holds = todayLogHolds();
+  S.cyc.pos = to;
+  if (!Array.isArray(S.cyc.skips)) S.cyc.skips = [];
+  S.cyc.skips.push({ d: T, from, to, how, dropped: dropped ? 1 : 0 });
+  return { holds, dropped };
+}
+function cycSkipHtml() {
+  const pos = cycPos(), nx = CYCLE[(pos + 1) % 7];
+  return `<div class="cyc-skip"><button type="button" class="cyc-skip-btn" data-cyc-skip>Already did this · Skip to ${esc(cycName(nx))} <span aria-hidden="true">→</span></button></div>`;
+}
 function cycStripHtml() {
   const pos = cycPos();
   return `<div class="cyc" role="group" aria-label="Training cycle. Day ${pos + 1} of 7 is next: ${cycName(CYCLE[pos])}">${CYCLE.map((id, i) => {
@@ -245,7 +263,8 @@ const MOTTOS = ['No technique. No shortcuts. Just output.', 'Zero cursed energy.
 
 /* ---------- state ---------- */
 let S;
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage full or blocked'); } };
+const IS_DEMO = /[?&]demo=/.test(location.search);   /* v30: ?demo= modes never write storage */
+const save = () => { if (IS_DEMO) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Storage full or blocked'); } };
 function emptyState() {
   return { v: 1, logs: {}, bw: [], protein: {}, games: [], moves: [], dismissed: [], lastVariant: {}, kcalGoal: GOAL_KCAL, proteinGoal: GOAL_P, quickAdds: [], qaDismissed: [], cyc: { pos: 0, rests: [] }, wk: {}, pplul: pplulFresh() };
 }
@@ -371,7 +390,9 @@ function repairCycleV27() {   /* one-time, idempotent: never completed a PPLUL d
   if (S.pplul.repair27 && typeof S.pplul.repair27 === 'object') return;
   const adv = cycleAdvances(), T = today(), before = S.cyc.pos;
   const rep = { v: 1, on: T, posBefore: before, advances: adv.length, reset: false };
-  if (!adv.length) { S.cyc.pos = 0; rep.reset = before !== 0; }
+  const manual = Array.isArray(S.cyc.skips) && S.cyc.skips.length > 0;   /* v30: a manual skip/pick is never undone */
+  if (!adv.length && !manual) { S.cyc.pos = 0; rep.reset = before !== 0; }
+  else if (manual) rep.keptManual = true;
   else rep.keptPos = before;
   S.pplul.repair27 = rep;
   try { save(); } catch (e) { }
@@ -602,13 +623,14 @@ function viewTrain() {
     const vol = volumeOf(log);
     const prsToday = stats.prs.filter(p => p.d === v);
     const di = CYCLE.indexOf(sid);
+    const canSkip = !isGame(v) && !log.done && doneSets === 0 && logUntouched(log) && !todayLogHolds();
     body = `<section class="hero">
       <p class="eyebrow">${di >= 0 ? `DAY ${di + 1} OF 7` : sess.tod.toUpperCase()} · ${sess.time}</p>
       <h1>${sess.name.toUpperCase()}</h1>
       <p class="focus">${esc(sess.focus)}</p>
       <div class="hrow">${ring(doneSets / total, 84, `${doneSets}/${total}`, 'sets')}
       <div class="hstats"><div><b>${sess.ex.length}</b><small>lifts</small></div><div><b>${vol.v ? (vol.v / 1000).toFixed(1) + 'k' : '0'}</b><small>lb moved</small></div><div><b>${prsToday.length}</b><small>PRs</small></div></div></div>
-      <p class="motto">“${esc(sess.motto)}”</p></section>
+      <p class="motto">“${esc(sess.motto)}”</p>${canSkip ? cycSkipHtml() : ''}</section>
       ${log.done ? `<section class="complete-card" aria-live="polite"><h2>SESSION COMPLETE</h2><p>${vol.sets} sets · ${Math.round(vol.v).toLocaleString()} lb · ${prsToday.length} PR${prsToday.length === 1 ? '' : 's'}. Streak: <b>${streakInfo().cur}</b>. Zero excuses logged.</p><p class="mute small">Next in cycle: <b>${cycName(CYCLE[pos])}</b></p><button class="btn ghost" data-reopen>Reopen</button></section>` : ''}
       ${typeof bxQuestCard === 'function' ? bxQuestCard(v, editable) : ''}
       ${sess.ex.map(e => exCard(e, log, v, editable, stats)).join('')}
@@ -941,11 +963,11 @@ function viewSchedule() {
   const T = today(), pos = cycPos(), games = S.games.slice().sort();
   const list = CYCLE.map((id, i) => {
     const rest = id === 'rest', s = rest ? null : SESSIONS[id], st = i < pos ? 'DONE' : i === pos ? 'NEXT' : '';
-    return `<li class="${i === pos ? 'tod' : ''}"><div class="dd"><small>DAY</small><b>${i + 1}</b></div><div class="dm">${rest ? '<span class="mute">Rest</span>' : `<b>${s.name}</b> <small>${s.ex.map(x => x.name.replace(/ or .*$/, '').replace(/ \(.*$/, '')).join(' · ')}</small>`}</div>${st ? `<span class="cyc-tag ${st === 'NEXT' ? 'now' : ''}">${st}</span>` : ''}</li>`;
+    return `<li class="${i === pos ? 'tod' : ''}"><div class="dd"><small>DAY</small><b>${i + 1}</b></div><div class="dm">${rest ? '<span class="mute">Rest</span>' : `<b>${s.name}</b> <small>${s.ex.map(x => x.name.replace(/ or .*$/, '').replace(/ \(.*$/, '')).join(' · ')}</small>`}</div><div class="cyc-side">${st ? `<span class="cyc-tag ${st === 'NEXT' ? 'now' : ''}">${st}</span>` : ''}${i === pos ? '' : `<button type="button" class="cyc-set" data-cyc-set="${i}" aria-label="Set day ${i + 1}, ${rest ? 'Rest' : esc(s.name)}, as next">Set next</button>`}</div></li>`;
   }).join('');
   return `<h1 class="pg">SCHEDULE</h1>
   <section class="card"><h2>TRAINING CYCLE</h2>
-   <p class="mute">PPLUL: Push, Pull, Legs, Rest, Upper, Lower, Rest, then repeat. It follows what you finish, not the calendar, so a missed day never breaks it. The next day is always waiting.</p>
+   <p class="mute">PPLUL: Push, Pull, Legs, Rest, Upper, Lower, Rest, then repeat. It follows what you finish, not the calendar, so a missed day never breaks it. The next day is always waiting. Tap <b>Set next</b> to choose which day is next.</p>
    <ul class="cal">${list}</ul></section>
   <section class="card"><h2>GAME DAYS</h2><p class="mute">Optional. A game day skips the lift and does not move the cycle.</p>
    <form class="inline" data-form="game"><label for="gIn">Game date</label><div class="row"><input id="gIn" class="in wide" type="date" min="${T}" value=""><button class="btn">Add game</button></div></form>
@@ -1153,6 +1175,15 @@ main.addEventListener('click', e => {
   }
   if (t.matches('[data-reopen]')) { const lg = dayLog(UI.view) || S.logs[UI.view]; lg.done = false; cycUnfinish(lg); save(); return render(); }
   if (t.dataset.lift) { UI.lift = t.dataset.lift; return render(); }
+  if (t.dataset.cycSkip != null) {
+    const r = cycSetPos(cycPos() + 1, 'skip'); save(); render(); window.scrollTo(0, 0);
+    return toast(r.holds ? `Up next after today: ${cycName(CYCLE[cycPos()])}.` : `Skipped to ${cycName(CYCLE[cycPos()])}.`, 'good');
+  }
+  if (t.dataset.cycSet != null) {
+    const i = +t.dataset.cycSet; if (!Number.isInteger(i) || i < 0 || i > 6) return;
+    const r = cycSetPos(i, 'pick'); save(); render();
+    return toast(r.holds ? `Up next after today: ${cycName(CYCLE[cycPos()])}.` : `Next up: ${cycName(CYCLE[cycPos()])}.`, 'good');
+  }
   if (t.dataset.cycRest != null) { if (cycCompleteRest()) { save(); render(); window.scrollTo(0, 0); return toast(`Rest day complete. Next: ${cycName(CYCLE[cycPos()])}.`, 'good'); } return; }
   if (t.dataset.wkType) { UI.wk.type = t.dataset.wkType; return render(); }
   if (t.dataset.wkInt) { UI.wk.int = t.dataset.wkInt; return render(); }
